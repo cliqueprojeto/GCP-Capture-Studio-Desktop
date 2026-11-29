@@ -1,80 +1,89 @@
+<div align="center">
+
+<img src="gcp_capture_studio/assets/logo.svg" width="128" alt="GCP Capture Studio" />
+
 # GCP Capture Studio
 
 **Gravador de tela com desenhos, lupa, zoom e efeitos do mouse em tempo real — e a gravação já chega pronta na linha do tempo do editor de vídeo.**
 
-O GCP Capture Studio foi feito para quem grava aulas, tutoriais e apresentações: você escolhe a área, ajusta microfone e som do sistema, aperta gravar e anota na tela enquanto fala. Tudo o que você desenha e destaca entra no vídeo na hora, sem etapa de pós-produção. Ao parar, a gravação abre no editor (Kdenlive, Shotcut, OpenShot ou o que você escolher) já posicionada na linha do tempo. Interface em português, sem cadastro, e seus vídeos ficam no seu computador.
+Livre · Gratuito · Sem cadastro · Linux, Windows e macOS
 
-Desenvolvido por **Bruno Albertini | [Gestão Cultural Pro](https://gestaoculturalpro.com.br/)**.
+[![Última versão](https://img.shields.io/github/v/release/cliqueprojeto/GCP-Capture-Studio-Desktop?label=vers%C3%A3o&color=8b5cf6)](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/cliqueprojeto/GCP-Capture-Studio-Desktop/total?color=4cc3f5)](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/releases)
+[![Licença](https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-34d399)](LICENSE)
+![Plataformas](https://img.shields.io/badge/Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-ec4899)
 
-![Tela inicial do GCP Capture Studio](docs/screenshots/01-inicio.png)
+**[⬇️ Baixar](#️-download-e-instalação)** · **[✨ Recursos](#-recursos)** · **[⌨️ Atalhos](#️-atalhos)** · **[🖼️ Telas](#️-telas)** · **[🔐 Privacidade](#-segurança-e-privacidade)** · **[📜 Versões](HISTORICO.md)** · **[❤️ Apoie](#️-apoie-o-projeto)**
 
-## Telas
+🇧🇷 Português · [🇺🇸 English](#-english) · [🇪🇸 Español](#-español)
 
-| | |
+<img src="docs/screenshots/01-inicio.png" width="900" alt="Tela inicial do GCP Capture Studio" />
+
+</div>
+
+---
+
+## Sobre
+
+O **GCP Capture Studio** faz parte da série de aplicativos **GCP** da [Gestão Cultural Pro](https://www.gestaoculturalpro.com.br). Foi feito para quem grava **aulas, tutoriais e apresentações**:
+
+- **Grave** a tela inteira, uma janela ou uma região, com microfone e som do sistema ao mesmo tempo.
+- **Anote ao vivo** enquanto fala — caneta, setas, formas, texto, desfoque, lupa, holofote, zoom acompanhando o mouse e teclas na tela. Tudo entra no vídeo na hora, sem pós-produção.
+- **Edite em seguida**: ao parar, a gravação abre no **Kdenlive**, **Shotcut** ou **OpenShot** já posicionada na linha do tempo.
+
+Sem cadastro, sem anúncios e com os seus vídeos sempre no seu computador.
+
+## 🆕 Novidades recentes
+
+| Versão | Destaques |
 |---|---|
-| ![Anotações em tempo real](docs/screenshots/02-anotacoes.png)<br>**Anotar ao vivo** — caneta, marca-texto, seta, formas, texto e desfoque, com a barra de ferramentas fora do vídeo | ![Lupa](docs/screenshots/04-lupa.png)<br>**Lupa** — centrada no ponteiro, ampliando o que está sob ele |
-| ![Combinações de teclas](docs/screenshots/05-teclas.png)<br>**Teclas e holofote** — atalhos pressionados aparecem em teclas animadas | ![Contagem regressiva](docs/screenshots/03-contagem.png)<br>**Contagem regressiva** — com os atalhos de parar e pausar |
-| ![Efeitos do mouse](docs/screenshots/08-config-efeitos.png)<br>**Efeitos do mouse** — clique, destaque, holofote, lupa, zoom e teclas | ![Atalhos](docs/screenshots/09-config-atalhos.png)<br>**Atalhos** — todos personalizáveis, com restauração do padrão |
-| ![Webcam](docs/screenshots/07-config-webcam.png)<br>**Webcam** — círculo, oval, quadrado ou 16:9, com moldura | ![Atualizações](docs/screenshots/11-atualizacoes.png)<br>**Atualizações** — direto do GitHub, na frequência que você escolher |
+| **1.5.0** | **Nova versão para macOS** (Apple Silicon, macOS 15+): gravação por AVFoundation, codificação por GPU (VideoToolbox), atalhos globais, efeitos e envio ao editor; som do sistema por dispositivo virtual (BlackHole) |
+| **1.4.0** | Editores instalados por **Snap, Flatpak e AppImage** encontrados; **Shotcut e OpenShot** recebem a gravação já na linha do tempo; escolha de qualquer outro editor |
+| **1.3.1** | **Windows testado em uso real**: gravações salvas em MP4 e enviadas ao Kdenlive; tema escuro em todas as listas e menus |
+| **1.3.0** | **Atualizações pelo GitHub** dentro do programa; novos instaladores `.deb`, `.rpm` e Windows |
 
-## Baixar
+O histórico completo está em [HISTORICO.md](HISTORICO.md).
 
-Baixe a versão mais recente na página de [versões publicadas](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/releases/latest):
+## ✨ Recursos
 
-- **gcp-capture-studio-x.y.z-1-any.pkg.tar.zst** — BigLinux, Manjaro e Arch Linux: abra o arquivo pelo gerenciador de arquivos (Pamac) ou use `sudo pacman -U ./gcp-capture-studio-x.y.z-1-any.pkg.tar.zst`.
-- **GCP-Capture-Studio-x.y.z-linux-all.deb** — Debian 13, Ubuntu 25.04 ou mais novos e derivados (precisam dos pacotes do PySide6, que o Ubuntu 24.04 não traz): `sudo apt install ./GCP-Capture-Studio-x.y.z-linux-all.deb`.
-- **GCP-Capture-Studio-x.y.z-linux-noarch.rpm** — Fedora e distribuições compatíveis: `sudo dnf install ./GCP-Capture-Studio-x.y.z-linux-noarch.rpm`.
-- **GCP-Capture-Studio-x.y.z-Windows-x64.exe** — Windows 10 (versão 2004 ou mais nova) e Windows 11, 64 bits.
-- **GCP-Capture-Studio-x.y.z-macOS-arm64.dmg** — macOS 15 (Sequoia) ou mais novo, em Macs com Apple Silicon (M1 ou mais recente): abra o `.dmg` e arraste o **GCP Capture Studio** para a pasta **Aplicativos**.
+### 🎬 Gravar e áudio
 
-Os pacotes Linux instalam o gravador e trazem o editor Kdenlive como dependência ou recomendação. Os hashes SHA-256 de todos os arquivos ficam em `SHA256SUMS.txt` na própria versão.
+| | Recurso | Detalhes |
+|---|---|---|
+| 🖥️ | **Área de gravação** | Tela inteira, janela ou região, com seleção em todos os monitores ao mesmo tempo (cada um identificado pelo nome) |
+| ⏯️ | **Controle** | Contagem regressiva configurável, **pausar e retomar** sem perder a gravação e opção de descartar |
+| ⚡ | **Aceleração por GPU** | VA-API (AMD/Intel), NVENC, Quick Sync, Media Foundation e VideoToolbox, com queda automática para CPU e teste de desempenho |
+| 🎞️ | **Qualidade** | 15, 24, 30 ou 60 quadros por segundo, quatro níveis de qualidade, **MP4 (H.264 + AAC)** e resolução real em monitores com escala |
+| 🎙️ | **Áudio** | **Microfone e som do sistema** ao mesmo tempo, com volume próprio; headsets e interfaces USB; medidor de nível e **teste de microfone** |
 
-**Situação de cada sistema.** O programa é desenvolvido e testado no BigLinux com KDE Plasma (Wayland). Os pacotes `.deb` e `.rpm` são gerados e têm as dependências conferidas automaticamente a cada versão, mas ainda não foram testados em uso real nessas distribuições. A versão para **Windows** foi testada em uso real no Windows 11 a partir da 1.3.1: gravação em tela inteira e por região com microfone e som do sistema, atalhos globais, zoom acompanhando o mouse e envio ao Kdenlive funcionam, com as limitações listadas abaixo. Relatos são bem-vindos na aba [Issues](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/issues).
+### ✏️ Anotar em tempo real
 
-Como o instalador do Windows não tem assinatura digital de código, o sistema pode mostrar "O Windows protegeu o computador". Clique em **Mais informações** e depois em **Executar assim mesmo**. No Windows, instale também o [Kdenlive](https://kdenlive.org/pt-br/download/) para a edição.
-
-**Primeira abertura no macOS.** O aplicativo não é distribuído pela App Store nem autenticado pela Apple, então na primeira vez o macOS avisa que não pode verificá-lo. Feche o aviso, abra **Ajustes do Sistema › Privacidade e Segurança**, role até a mensagem sobre o GCP Capture Studio e clique em **Abrir Mesmo Assim**. Na primeira gravação, autorize o programa em **Gravação de Tela e Áudio do Sistema** e em **Microfone** (e, para o mostrador de teclas, em **Monitoramento de Entrada**); depois de autorizar a gravação de tela, feche e abra o programa. No Mac, instale também o [Kdenlive](https://kdenlive.org/pt-br/download/), o [Shotcut](https://shotcut.org/download/) ou o [OpenShot](https://www.openshot.org/pt/download/) para a edição.
-
-## O que ele faz
-
-### Gravar
-- **Tela inteira, janela ou região**, com seleção em todos os monitores ao mesmo tempo — cada monitor aparece identificado pelo nome e a área pode ser marcada em qualquer um.
-- Contagem regressiva configurável, **pausar e retomar** sem perder a gravação e opção de descartar.
-- **Aceleração por GPU quando disponível** (VA-API em AMD/Intel, NVENC, Quick Sync, Media Foundation, VideoToolbox no Mac), com queda automática para CPU se a GPU falhar. Um teste de desempenho nas configurações mostra o que cada codificador rende na sua máquina.
-- 15, 24, 30 ou 60 quadros por segundo e quatro níveis de qualidade.
-- Resultado em **MP4 (H.264 + AAC)**, pronto para editar ou publicar.
-- Monitores com escala (por exemplo, notebook a 125%) são gravados na resolução real.
-
-### Áudio
-- **Microfone e som do sistema** ao mesmo tempo, cada um com volume próprio.
-- Microfones internos, headsets e interfaces de áudio USB (no Linux, com escolha do dispositivo).
-- Medidor de nível em tempo real e **teste de microfone**: grava alguns segundos e reproduz para você ouvir.
-
-### Anotar em tempo real
-- Caneta, marca-texto, seta, linha, retângulo, elipse, **texto** e **desfoque** de áreas sensíveis.
-- Cores, espessura do traço, desfazer, refazer e limpar tudo.
+- Caneta, marca-texto, seta, linha, retângulo, elipse, **texto** e **desfoque** de áreas sensíveis, com cores, espessura, desfazer, refazer e limpar.
 - Tudo o que é desenhado **entra no vídeo na hora**.
-- A **barra de ferramentas nunca aparece no vídeo**: fica como um widget discreto que você arrasta para qualquer canto e só expande quando quer. Trocar de ferramenta por atalho não abre a barra.
-- Ao passar o mouse sobre um item da barra, o **nome e o atalho** aparecem na própria barra.
+- A **barra de ferramentas nunca aparece no vídeo**: um widget discreto que você arrasta para qualquer canto e só expande quando quer, com nome e atalho de cada ferramenta.
 
-### Efeitos do mouse
-- **Efeito de clique** (cores diferentes para botão esquerdo e direito) e **destaque do cursor**.
-- **Holofote**: escurece a tela e ilumina a região do ponteiro.
-- **Lupa** centrada exatamente no ponteiro, com tamanho e ampliação ajustáveis.
-- **Zoom acompanhando o mouse**, com efeito de *pan*: o vídeo aproxima e desliza suavemente para manter em foco o que está perto do ponteiro. Uma moldura na tela mostra a área enquadrada e uma miniatura ao vivo mostra o resultado — nenhuma das duas entra no vídeo.
-- **Combinações de teclas na tela**: atalhos como `Ctrl + V` aparecem em teclas animadas enquanto são pressionados e somem suavemente, com estilo, tamanho e duração ajustáveis. Digitação comum (inclusive senhas) nunca é exibida.
+### 🖱️ Efeitos do mouse
 
-### Webcam
-- Janela flutuante em **círculo, oval, quadrado ou 16:9**, com moldura de cor e espessura ajustáveis e espelhamento.
-- Fica **fixa onde você posicionar**: arraste para mover, role o mouse para redimensionar, duplo clique alterna o formato.
+| | Efeito | Detalhes |
+|---|---|---|
+| 🔴 | **Clique e destaque** | Cores diferentes para os botões esquerdo e direito e destaque do cursor |
+| 🔦 | **Holofote** | Escurece a tela e ilumina a região do ponteiro |
+| 🔍 | **Lupa** | Centrada exatamente no ponteiro, com tamanho e ampliação ajustáveis |
+| 🎯 | **Zoom acompanhando o mouse** | O vídeo aproxima e desliza suavemente para manter em foco o que está perto do ponteiro; moldura e miniatura ao vivo ficam fora do vídeo |
+| ⌨️ | **Teclas na tela** | Combinações como `Ctrl + V` aparecem em teclas animadas, com estilo, tamanho e duração ajustáveis; digitação comum (inclusive senhas) nunca é exibida |
 
-### Editar
-- Ao parar, a gravação é enviada ao **Kdenlive** já na linha do tempo, com vídeo e áudio agrupados e o projeto no formato exato do vídeo. **Shotcut** e **OpenShot** também recebem a gravação na linha do tempo.
-- O editor é encontrado mesmo instalado por Snap, Flatpak ou AppImage. Em Configurações › Geral, "Escolher outro editor…" aceita qualquer programa ou atalho (`.desktop`, AppImage, `.exe`, `.lnk`, `.app`); editores fora desses três recebem o arquivo de vídeo.
-- Depois de enviar, o gravador se encerra para que nenhuma tecla inicie outra gravação enquanto você edita (opcional).
-- Shotcut e OpenShot também são reconhecidos como editores alternativos.
+### 📷 Webcam e ✂️ edição
 
-### Atalhos
+- **Webcam** flutuante em círculo, oval, quadrado ou 16:9, com moldura, espelhamento, arrastar para mover e rolar para redimensionar.
+- Ao parar, a gravação vai para o **Kdenlive** já na linha do tempo, com vídeo e áudio agrupados e o projeto no formato exato do vídeo; **Shotcut** e **OpenShot** também recebem a gravação na linha do tempo.
+- Editores encontrados mesmo instalados por Snap, Flatpak ou AppImage; "Escolher outro editor…" aceita qualquer programa ou atalho (`.desktop`, AppImage, `.exe`, `.lnk`, `.app`).
+
+### 🔄 Atualizações
+
+O programa verifica versões novas no GitHub ao abrir (frequência em **Configurações › Geral › Atualizações**), mostra as novidades, baixa o pacote do seu sistema, **confere o SHA-256** e instala.
+
+## ⌨️ Atalhos
+
 Todos os atalhos são **globais** (funcionam com qualquer janela em foco), personalizáveis em **Configurações › Atalhos** e podem ser restaurados para o padrão.
 
 | Ação | Atalho padrão |
@@ -87,72 +96,158 @@ Todos os atalhos são **globais** (funcionam com qualquer janela em foco), perso
 | Lupa · holofote · destaque · clique · teclas | `Ctrl+Alt+L` · `S` · `H` · `C` · `K` |
 | Zoom acompanhando o mouse · aumentar · diminuir | `Ctrl+Alt+X` · `Ctrl+Alt+=` · `Ctrl+Alt+-` |
 
-### Atualizações
-Por padrão, o programa verifica se há versão nova no GitHub ao abrir. Em **Configurações › Geral › Atualizações** você escolhe a frequência (sempre que abrir, uma vez por dia, uma vez por semana ou nunca) ou clica em **Verificar agora**. Havendo versão nova, o programa mostra as novidades, baixa o pacote do seu sistema, confere o SHA-256 e instala — no Linux, o sistema pede a sua senha.
+No macOS, os atalhos de ferramentas usam **⌘ Command + Option + número**, e F9/F10 podem exigir a tecla **fn**.
 
-![Aviso de nova versão](docs/screenshots/12-nova-versao.png)
+## ⬇️ Download e instalação
 
-## Requisitos e limites
+Baixe o arquivo do seu sistema na [página da última versão](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/releases/latest).
 
-**Linux**
-- Funciona melhor no **KDE Plasma 6 (Wayland)**: é o ambiente em que a barra, a lupa na tela e a moldura do zoom ficam fora do vídeo, os atalhos são globais e o ponteiro é acompanhado com precisão.
-- Em outros ambientes Wayland (GNOME, por exemplo) a gravação usa o portal de captura do sistema; a barra é ocultada quando cairia dentro da área gravada, e a lupa e o zoom aparecem só no vídeo.
-- Para os efeitos de clique e de teclas, o usuário precisa pertencer ao grupo `input` (padrão no BigLinux e no Manjaro).
-- Na primeira gravação em cada monitor, o sistema pede autorização para compartilhar a tela; depois disso a escolha é lembrada.
+| Sistema | Arquivo | Como instalar |
+|---|---|---|
+| **BigLinux, Manjaro, Arch** | `gcp-capture-studio-x.y.z-1-any.pkg.tar.zst` | Abra pelo gerenciador de arquivos (Pamac) e confirme. |
+| **Debian 13, Ubuntu 25.04+** | `GCP-Capture-Studio-x.y.z-linux-all.deb` | Dê dois cliques e escolha **Instalar** (precisa dos pacotes do PySide6, que o Ubuntu 24.04 não traz). |
+| **Fedora e compatíveis** | `GCP-Capture-Studio-x.y.z-linux-noarch.rpm` | Dê dois cliques e escolha **Instalar**. |
+| **Windows 10 (2004+) e 11** | `GCP-Capture-Studio-x.y.z-Windows-x64.exe` | Dê dois cliques e avance. Instale também o [Kdenlive](https://kdenlive.org/pt-br/download/). |
+| **macOS 15+ Apple Silicon** | `GCP-Capture-Studio-x.y.z-macOS-arm64.dmg` | Abra o DMG e arraste o **GCP Capture Studio** para **Aplicativos**. |
 
-**Windows**
-- Tela inteira e região; a gravação por janela usa a seleção por região.
-- Microfone e som do sistema usam os **dispositivos padrão** do Windows.
-- A exclusão da barra e da lupa do vídeo requer Windows 10 versão 2004 ou mais nova.
+Os pacotes Linux trazem o Kdenlive como dependência ou recomendação.
 
-**macOS**
-- macOS 15 (Sequoia) ou mais novo, em Macs com Apple Silicon.
-- Tela inteira e região; a gravação por janela usa a seleção por região. A barra, a lupa na tela e a moldura do zoom ficam fora do vídeo.
-- O macOS não permite gravar o som do sistema diretamente: instale um dispositivo de áudio virtual gratuito, como o [BlackHole](https://existential.audio/blackhole/), e ele aparece como opção de som do sistema.
-- Os atalhos de ferramentas usam **⌘ Command + Option + número** (o macOS não aceita atalhos globais só com Option). No Mac, as teclas F9 e F10 podem exigir a tecla **fn**.
-
-**Geral**
-- O zoom acompanhando o mouse é aplicado no vídeo gravado; a sua tela continua normal, com a moldura e a miniatura como referência.
-
-## Privacidade
-
-As gravações são feitas e salvas no seu computador. O GCP Capture Studio não exige conta e não envia vídeos, áudio nem dados de uso para servidores. A conexão com a internet só é usada para consultar e baixar atualizações no GitHub (pode ser desligada) e para abrir os links que você escolher. O mostrador de teclas lê apenas combinações com Ctrl, Alt ou Super e teclas especiais; nada é armazenado.
-
-## Para desenvolvedores
-
-O GCP Capture Studio é escrito em Python com Qt 6 (PySide6) e GStreamer; a captura usa PipeWire e o portal de desktop no Linux, Direct3D 11 no Windows e AVFoundation no macOS.
+<details>
+<summary><b>Instalar pelo terminal (Linux)</b></summary>
 
 ```bash
+# BigLinux / Manjaro / Arch
+sudo pacman -U ./gcp-capture-studio-*-1-any.pkg.tar.zst
+
+# Debian / Ubuntu
+sudo apt install ./GCP-Capture-Studio-*-linux-all.deb
+
+# Fedora
+sudo dnf install ./GCP-Capture-Studio-*-linux-noarch.rpm
+```
+</details>
+
+<details>
+<summary><b>Primeiro uso no Windows e no macOS</b></summary>
+
+- **Windows:** o instalador não tem assinatura digital de código; se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
+- **macOS:** o aplicativo não é autenticado pela Apple. Na primeira vez, abra **Ajustes do Sistema › Privacidade e Segurança** e clique em **Abrir Mesmo Assim**. Autorize **Gravação de Tela e Áudio do Sistema**, **Microfone** e, para as teclas na tela, **Monitoramento de Entrada**; depois de autorizar a gravação de tela, reabra o programa. Instale também o [Kdenlive](https://kdenlive.org/pt-br/download/), o [Shotcut](https://shotcut.org/download/) ou o [OpenShot](https://www.openshot.org/pt/download/).
+</details>
+
+<details>
+<summary><b>Requisitos e limites de cada sistema</b></summary>
+
+**Linux** — funciona melhor no **KDE Plasma 6 (Wayland)**, onde a barra, a lupa e a moldura do zoom ficam fora do vídeo e os atalhos são globais. Em outros ambientes Wayland (GNOME), a gravação usa o portal do sistema e a lupa e o zoom aparecem só no vídeo. Para os efeitos de clique e de teclas, o usuário precisa estar no grupo `input` (padrão no BigLinux e no Manjaro).
+
+**Windows** — tela inteira e região (a gravação por janela usa a seleção por região); microfone e som do sistema usam os dispositivos padrão; a exclusão da barra e da lupa do vídeo requer Windows 10 versão 2004 ou mais nova.
+
+**macOS** — macOS 15 ou mais novo em Apple Silicon; tela inteira e região. O som do sistema é gravado por um dispositivo virtual gratuito, como o [BlackHole](https://existential.audio/blackhole/).
+
+**Situação dos testes** — desenvolvido e testado no BigLinux com KDE Plasma (Wayland) e em uso real no Windows 11. Os pacotes `.deb` e `.rpm` têm as dependências conferidas automaticamente, mas ainda não foram testados em uso real nessas distribuições. Relatos são bem-vindos na aba [Issues](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/issues).
+</details>
+
+<details>
+<summary><b>Verificar a integridade do download</b></summary>
+
+Os hashes SHA-256 de todos os arquivos ficam em `SHA256SUMS.txt`, na própria versão:
+
+```bash
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+</details>
+
+## 🖼️ Telas
+
+| Anotar ao vivo | Lupa |
+|---|---|
+| <img src="docs/screenshots/02-anotacoes.png" alt="Anotações em tempo real" /> | <img src="docs/screenshots/04-lupa.png" alt="Lupa" /> |
+| **Teclas e holofote** | **Contagem regressiva** |
+| <img src="docs/screenshots/05-teclas.png" alt="Combinações de teclas" /> | <img src="docs/screenshots/03-contagem.png" alt="Contagem regressiva" /> |
+| **Efeitos do mouse** | **Atalhos personalizáveis** |
+| <img src="docs/screenshots/08-config-efeitos.png" alt="Efeitos do mouse" /> | <img src="docs/screenshots/09-config-atalhos.png" alt="Atalhos" /> |
+| **Webcam** | **Configurações gerais** |
+| <img src="docs/screenshots/07-config-webcam.png" alt="Webcam" /> | <img src="docs/screenshots/06-config-geral.png" alt="Configurações gerais" /> |
+| **Atualizações** | **Aviso de nova versão** |
+| <img src="docs/screenshots/11-atualizacoes.png" alt="Atualizações" /> | <img src="docs/screenshots/12-nova-versao.png" alt="Aviso de nova versão" /> |
+
+## 🔐 Segurança e privacidade
+
+- **As gravações ficam no seu computador**: o programa não exige conta e não envia vídeos, áudio nem dados de uso para servidores.
+- **Teclas na tela sem risco**: só combinações com Ctrl, Alt ou Super e teclas especiais são lidas; digitação comum e senhas nunca aparecem, e nada é armazenado.
+- **Desfoque** para esconder dados sensíveis durante a gravação.
+- A internet só é usada para consultar e baixar atualizações no GitHub (pode ser desligada) e abrir os links que você escolher; cada atualização é conferida pelo **SHA-256**.
+
+## 🛠️ Desenvolvimento
+
+```bash
+git clone https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop.git
+cd GCP-Capture-Studio-Desktop
 python3 -m gcp_capture_studio            # roda a partir do código
-python3 -m gcp_capture_studio --selftest # confere captura, codificadores e efeitos disponíveis
-sh packaging/build-pkg.sh                # gera o .pkg.tar.zst (Arch/Manjaro/BigLinux)
-sh packaging/build-linux.sh              # gera o .deb e o .rpm
-sh packaging/macos/build.sh              # gera o .app e o .dmg (no macOS, com Homebrew)
+python3 -m gcp_capture_studio --selftest # confere captura, codificadores e efeitos
+sh packaging/build-pkg.sh                # .pkg.tar.zst (Arch/Manjaro/BigLinux)
+sh packaging/build-linux.sh              # .deb e .rpm
+sh packaging/macos/build.sh              # .app e .dmg (no macOS, com Homebrew)
 ```
 
-| Pasta | Conteúdo |
+Estrutura: `gcp_capture_studio/engine` (portal/PipeWire, pipeline GStreamer, codificadores, áudio e efeitos), `ui` (telas, anotações, webcam, configurações), `platform` (atalhos globais, ponteiro, cliques e teclas em cada sistema), `editor` (projetos do Kdenlive, Shotcut e OpenShot), `updater.py` e `packaging`. Os instaladores são gerados pelo workflow [Instaladores](.github/workflows/release.yml) a cada tag `vX.Y.Z`, com o `.deb` e o `.rpm` instalados em contêineres para conferir as dependências.
+
+**Tecnologias:** Python · Qt 6 (PySide6) · GStreamer · PipeWire e portal de desktop (Linux) · Direct3D 11 e WASAPI (Windows) · AVFoundation (macOS).
+
+Sugestões e problemas: aba [Issues](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/issues).
+
+## ❤️ Apoie o projeto
+
+O GCP Capture Studio é gratuito e sem anúncios. Se ele ajuda no seu trabalho, considere apoiar o desenvolvimento — também pelo botão **Apoie o projeto** dentro do programa:
+
+| PIX (Brasil) | Stripe (internacional) |
 |---|---|
-| `gcp_capture_studio/engine` | Motor de gravação: portal/PipeWire, pipeline GStreamer, codificadores, áudio, efeitos compostos no vídeo |
-| `gcp_capture_studio/ui` | Tela inicial, contagem, anotações, barra de gravação, webcam, configurações, atualização e apoio |
-| `gcp_capture_studio/platform` | Integrações com o sistema: atalhos globais, ponteiro e janelas (KWin), cliques e teclas, Windows e macOS |
-| `gcp_capture_studio/editor` | Busca dos editores, geração dos projetos do Kdenlive, Shotcut e OpenShot e abertura do editor |
-| `gcp_capture_studio/updater.py` | Verificação e instalação de atualizações pelo GitHub |
-| `packaging` | Receitas dos pacotes Linux e do instalador do Windows |
+| <img src="docs/pix-qrcode.png" width="200" alt="QR Code PIX" /> | [**Contribuir via Stripe →**](https://donate.stripe.com/fZu4gzeBSfhbd7451F6Ri00) |
+| <details><summary>Código PIX copia e cola</summary><code>00020126850014br.gov.bcb.pix0136e474b71b-7491-4eac-992f-632652e5a4eb0223DEV GESTAO CULTURAL PRO5204000053039865802BR5915BRUNO ALBERTINI6006BRASIL62200516ChromeExtensions63042B27</code></details> | Qualquer valor, checkout seguro. |
 
-Os instaladores de cada versão são gerados pelo workflow [Instaladores](.github/workflows/release.yml) ao publicar uma tag `vX.Y.Z`: ele monta os pacotes Linux, instala o `.deb` e o `.rpm` em contêineres para conferir as dependências, gera o instalador do Windows e publica tudo na versão, com os hashes. O histórico de mudanças fica em [HISTORICO.md](HISTORICO.md).
+O apoio é voluntário: todas as funções estão disponíveis sem contribuição.
 
-Sugestões e problemas podem ser enviados na aba [Issues](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/issues).
+## 📄 Licença
 
-## Apoie o projeto
+**Software livre** sob a [GNU General Public License v3.0](LICENSE) ou posterior: você pode redistribuí-lo e modificá-lo nesses termos. Ele é distribuído na esperança de ser útil, mas **sem nenhuma garantia**. Qt, GStreamer, FFmpeg, x264 e Kdenlive são projetos de terceiros e mantêm suas próprias licenças.
 
-O GCP Capture Studio é gratuito. Se ele for útil para você, considere apoiar o desenvolvimento pelo botão **Apoie o projeto** dentro do programa (PIX ou Stripe).
+Desenvolvido por **Bruno Albertini** · [Gestão Cultural Pro](https://www.gestaoculturalpro.com.br).
 
-## Licença
+---
 
-**Software livre — GPL-3.0-or-later.**
+## 🇺🇸 English
 
-**Autoria:** Bruno Albertini | Gestão Cultural Pro.
+**GCP Capture Studio** is a screen recorder for lessons, tutorials and presentations, with live drawing, magnifier, zoom and mouse effects — and the recording lands ready on your video editor's timeline. For Linux, Windows and macOS; no account, no ads, your videos stay on your computer.
 
-O GCP Capture Studio é software livre: você pode redistribuí-lo e modificá-lo sob os termos da **GNU General Public License, versão 3 ou posterior**, publicada pela Free Software Foundation. Ele é distribuído na esperança de ser útil, mas **sem nenhuma garantia**. Veja o arquivo [LICENSE](LICENSE).
+- **Record:** full screen, window or region across all monitors; countdown, pause/resume; GPU encoding (VA-API, NVENC, Quick Sync, Media Foundation, VideoToolbox) with CPU fallback; 15–60 fps; MP4 (H.264 + AAC).
+- **Audio:** microphone and system sound at the same time, each with its own volume; level meter and mic test.
+- **Live annotations:** pen, highlighter, arrow, shapes, text and blur — burned into the video instantly, while the toolbar never shows up in the recording.
+- **Mouse effects:** click rings, cursor highlight, spotlight, magnifier, zoom that follows the pointer and on-screen key combos (regular typing and passwords are never shown).
+- **Webcam:** circle, oval, square or 16:9 overlay with frame and mirroring.
+- **Edit:** when you stop, the recording opens on the **Kdenlive**, **Shotcut** or **OpenShot** timeline (also found when installed via Snap, Flatpak or AppImage).
+- **Global, customizable shortcuts** and in-app updates from GitHub with SHA-256 verification.
 
-Qt, GStreamer, FFmpeg, x264 e Kdenlive são projetos de terceiros e mantêm suas próprias licenças.
+Download the installer for your system from the [latest release](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/releases/latest). Interface in Portuguese. Free software under the [GPL-3.0](LICENSE). Developed by **Bruno Albertini** · [Gestão Cultural Pro](https://www.gestaoculturalpro.com.br).
+
+## 🇪🇸 Español
+
+**GCP Capture Studio** es un grabador de pantalla para clases, tutoriales y presentaciones, con dibujos, lupa, zoom y efectos del ratón en tiempo real — y la grabación llega lista a la línea de tiempo de tu editor de vídeo. Para Linux, Windows y macOS; sin registro, sin anuncios y con tus vídeos en tu ordenador.
+
+- **Grabar:** pantalla completa, ventana o región en todos los monitores; cuenta regresiva, pausa y reanudar; codificación por GPU con respaldo en CPU; 15–60 fps; MP4 (H.264 + AAC).
+- **Audio:** micrófono y sonido del sistema a la vez, cada uno con su volumen; medidor de nivel y prueba de micrófono.
+- **Anotaciones en vivo:** bolígrafo, resaltador, flecha, formas, texto y desenfoque — entran en el vídeo al instante, y la barra de herramientas nunca aparece en la grabación.
+- **Efectos del ratón:** clics, resaltado del cursor, foco, lupa, zoom que sigue al puntero y combinaciones de teclas en pantalla (la escritura normal y las contraseñas nunca se muestran).
+- **Webcam:** círculo, óvalo, cuadrado o 16:9, con marco y espejo.
+- **Editar:** al detener, la grabación se abre en la línea de tiempo de **Kdenlive**, **Shotcut** u **OpenShot**.
+- **Atajos globales personalizables** y actualizaciones desde GitHub con verificación SHA-256.
+
+Descarga el instalador de tu sistema en la [última versión](https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop/releases/latest). Interfaz en portugués. Software libre bajo la [GPL-3.0](LICENSE). Desarrollado por **Bruno Albertini** · [Gestão Cultural Pro](https://www.gestaoculturalpro.com.br).
+
+---
+
+<div align="center">
+
+Desenvolvido por **[Bruno Albertini | Gestão Cultural Pro](https://www.gestaoculturalpro.com.br)**
+
+<sub>Série GCP · <a href="https://github.com/cliqueprojeto">github.com/cliqueprojeto</a></sub>
+
+</div>
