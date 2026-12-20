@@ -17,6 +17,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QLineEdit, QWidget
 
 from ..platform import mac
+from ..platform.hyprland import is_hyprland, open_on_screen, settle
 
 LENS_TITLE = "GCP Capture Studio · lupa"  # mesmo prefixo da barra: fica fora do vídeo
 FRAME_TITLE = "GCP Capture Studio · enquadramento do zoom"
@@ -29,6 +30,14 @@ _OVERLAY_FLAGS = (
     Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint | Qt.Tool
     | Qt.WindowDoesNotAcceptFocus
 )
+
+
+def _clear(p: QPainter, rect) -> None:
+    """Preenche com transparência total (sem depender da limpeza automática do Qt)."""
+    mode = p.compositionMode()
+    p.setCompositionMode(QPainter.CompositionMode_Source)
+    p.fillRect(rect, Qt.transparent)
+    p.setCompositionMode(mode)
 
 
 @dataclass
@@ -132,7 +141,9 @@ def paint_item(p: QPainter, it: Item) -> None:
 
 class _Canvas(QWidget):
     def __init__(self, owner: "AnnotationOverlay"):
-        super().__init__(None, _OVERLAY_FLAGS | Qt.WindowTransparentForInput)
+        from ..platform.hyprland import managed
+
+        super().__init__(None, managed(_OVERLAY_FLAGS | Qt.WindowTransparentForInput))
         mac.keep_floating(self, 1, click_through=True)
         self.owner = owner
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -148,7 +159,9 @@ class _Canvas(QWidget):
 
 class _Catcher(QWidget):
     def __init__(self, owner: "AnnotationOverlay"):
-        super().__init__(None, _OVERLAY_FLAGS)
+        from ..platform.hyprland import managed
+
+        super().__init__(None, managed(_OVERLAY_FLAGS))
         mac.keep_floating(self, 2)
         self.owner = owner
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -197,8 +210,9 @@ class _LensWindow(QWidget):
         self.setWindowTitle(LENS_TITLE)
         self.resize(240, 240)
 
-    def paintEvent(self, _ev) -> None:
+    def paintEvent(self, ev) -> None:
         p = QPainter(self)
+        _clear(p, ev.rect())
         self.owner.paint_lens(p, QPointF(self.width() / 2, self.height() / 2))
         p.end()
 
@@ -219,24 +233,32 @@ class _ZoomFrame(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setWindowTitle(FRAME_TITLE)
         self.view = QRectF()
+        # Hyprland (a moldura entra na captura): desenhada por fora da área enquadrada, que é o que vai
+        # para o vídeo com zoom; assim serve de referência na tela sem aparecer na gravação
+        self.outside = 0.0
 
     def set_view(self, view: QRectF) -> None:
         if view == self.view:
             return
         old, self.view = self.view, view
         region = QRegion()
+        m = 8 + self.outside
         for r in (old, view):
             if not r.isNull():
-                outer = r.adjusted(-8, -8, 8, 8).toAlignedRect()
+                outer = r.adjusted(-m, -m, m, m).toAlignedRect()
                 region += QRegion(outer) - QRegion(r.adjusted(26, 26, -26, -26).toAlignedRect())
         self.update(region)
 
-    def paintEvent(self, _ev) -> None:
-        if self.view.isNull():
-            return
+    def paintEvent(self, ev) -> None:
         p = QPainter(self)
+        # limpa explicitamente: no Hyprland, uma área da janela que o programa nunca pinta aparece preta
+        _clear(p, ev.rect())
+        if self.view.isNull():
+            p.end()
+            return
         p.setRenderHint(QPainter.Antialiasing)
-        r = self.view.adjusted(1, 1, -1, -1)
+        o = self.outside
+        r = self.view.adjusted(-o, -o, o, o) if o else self.view.adjusted(1, 1, -1, -1)
         p.setBrush(Qt.NoBrush)
         p.setPen(QPen(QColor(0, 0, 0, 110), 4))
         p.drawRoundedRect(r, 6, 6)
@@ -271,7 +293,15 @@ class _ZoomPreview(QWidget):
         if on == self.shown:
             return
         self.shown = on
-        if on:
+        if is_hyprland():
+            if on and not self.isVisible():
+                target = self.geometry()
+                open_on_screen(self, target)
+                self.show()
+                settle(self, target, stop_when_placed=True)
+            elif not on:
+                self.hide()
+        elif on:
             self.clearMask()
         else:
             self.setMask(QRegion(0, 0, 1, 1))
@@ -280,6 +310,7 @@ class _ZoomPreview(QWidget):
     def mousePressEvent(self, ev) -> None:
         if ev.button() == Qt.LeftButton:
             self._drag = ev.globalPosition().toPoint() - self.pos()
+            self._settle_token = None  # arrastada pelo usuário: nada a confirmar
 
     def mouseMoveEvent(self, ev) -> None:
         if self._drag is not None and ev.buttons() & Qt.LeftButton:
@@ -294,8 +325,9 @@ class _ZoomPreview(QWidget):
         super().moveEvent(ev)
         self.geometry_changed.emit()
 
-    def paintEvent(self, _ev) -> None:
+    def paintEvent(self, ev) -> None:
         p = QPainter(self)
+        _clear(p, ev.rect())
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
@@ -339,6 +371,7 @@ class _TextEntry(QLineEdit):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         mac.keep_floating(self, 5)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setWindowTitle("Texto — GCP Capture Studio")
         self.setPlaceholderText("Digite e tecle Enter")
         self.returnPressed.connect(self._commit)
         self._done = False
@@ -352,6 +385,7 @@ class _TextEntry(QLineEdit):
         )
         self.resize(max(360, size * 14), size + 22)
         self.move(global_pos - QPoint(6, self.height() - 10))
+        open_on_screen(self)
         self.show()
         self.raise_()
         self.activateWindow()
@@ -404,6 +438,7 @@ class AnnotationOverlay(QObject):
         self.live: Item | None = None
         self.layer: QPixmap | None = None
         self.origin = QPoint(0, 0)  # canto da tela coberta (coordenadas globais)
+        self._screen_rect = QRect()
         self.capture = QRect()  # área gravada, relativa à janela
         self.frame_scale = 1.0
         self.pointer = QPointF(-1000, -1000)
@@ -413,6 +448,10 @@ class AnnotationOverlay(QObject):
         self.zoomframe = _ZoomFrame(self)
         self.zoomview = _ZoomPreview(self)
         self.lens_excluded = False  # o compositor mantém a janela da lupa fora do vídeo
+        self.hypr = is_hyprland()
+        self.preview_screen = QRect()  # Hyprland: outro monitor (não gravado) para a miniatura do zoom
+        self._zoom_view = QRectF()  # Hyprland: moldura do pan desenhada na camada de anotações
+        self._frame_rect = QRect()
         self.keycap: list | None = None  # [texto, instante ao pressionar, instante ao soltar]
         self._last_fx = QRect()
         self.active = False
@@ -429,6 +468,7 @@ class AnnotationOverlay(QObject):
     # -- ciclo de vida -------------------------------------------------------
     def show_on(self, screen_geometry: QRect, capture: QRect, frame_scale: float, global_pointer: bool) -> None:
         self.origin = screen_geometry.topLeft()
+        self._screen_rect = QRect(screen_geometry)
         self.capture = capture
         self.frame_scale = frame_scale
         self.has_global_pointer = global_pointer
@@ -439,8 +479,10 @@ class AnnotationOverlay(QObject):
         self.redo_stack.clear()
         self.ripples.clear()
         self.active = True
+        open_on_screen(self.canvas, screen_geometry)
         self.canvas.show()
         self.canvas.raise_()
+        settle(self.canvas, screen_geometry)
         self.set_tool("cursor")
         if not global_pointer:
             self.poll.start()
@@ -449,6 +491,7 @@ class AnnotationOverlay(QObject):
 
     def hide(self) -> None:
         self.active = False
+        self._zoom_view = QRectF()
         self.anim.stop()
         self.lens_timer.stop()
         self.poll.stop()
@@ -465,6 +508,13 @@ class AnnotationOverlay(QObject):
 
     def prepare_lens_window(self) -> None:
         """Mapeia a janela da lupa (invisível) para o compositor poder excluí-la da captura."""
+        if is_hyprland():
+            # o Hyprland não exclui janelas do vídeo (lupa e zoom aparecem só no vídeo) e não respeita
+            # a máscara de forma do X: uma janela "escondida" por máscara apareceria como um bloco preto
+            self.zoomview.shown = False
+            for w in (self.lenswin, self.zoomframe, self.zoomview):
+                w.hide()
+            return
         self.lenswin.setMask(QRegion(0, 0, 1, 1))
         self.lenswin.show()
         self.zoomframe.setMask(QRegion(0, 0, 1, 1))
@@ -477,12 +527,21 @@ class AnnotationOverlay(QObject):
     def place_private_windows(self, screen: QRect, capture: QRect) -> None:
         """Posiciona a moldura sobre a tela gravada e a miniatura no canto (ou onde o usuário a deixou)."""
         self.zoomframe.setGeometry(screen)
+        self._frame_rect = QRect(screen)
+        settle(self.zoomframe, screen)
         w = int(self.settings.get("effects.zoom_preview_size", 320))
         h = max(90, round(w * capture.height() / max(1, capture.width())))
         self.zoomview.resize(w + 4, h + 4)
         pos = self.settings.get("effects.zoom_preview_pos")
         center = QPoint(pos[0] + w // 2, pos[1] + h // 2) if pos else QPoint()
-        if pos and (screen.contains(center) or (mac.IS_MAC and QGuiApplication.screenAt(center) is not None)):
+        ps = self.preview_screen
+        if self.hypr and not ps.isNull():
+            # Hyprland: a miniatura fica no monitor não gravado (abaixo da barra), fora do vídeo
+            if pos and ps.contains(center):
+                self.zoomview.move(pos[0], pos[1])
+            else:
+                self.zoomview.move(ps.x() + (ps.width() - w) // 2, ps.y() + 150)
+        elif pos and (screen.contains(center) or (mac.IS_MAC and QGuiApplication.screenAt(center) is not None)):
             self.zoomview.move(pos[0], pos[1])
         else:
             self.zoomview.move(screen.right() - w - 28, screen.bottom() - h - 90)
@@ -493,6 +552,10 @@ class AnnotationOverlay(QObject):
 
     def set_holes(self, rects: list[QRect]) -> None:
         """Abre "furos" na camada que captura o mouse para que barras e a webcam continuem clicáveis."""
+        if is_hyprland():
+            # sem máscara (o furo apareceria preto): a barra e a webcam ficam acima da camada de desenho
+            self.catcher.clearMask()
+            return
         region = QRegion(self.catcher.rect())
         for r in rects:
             region -= QRegion(r.translated(-self.origin).adjusted(-2, -2, 2, 2))
@@ -514,7 +577,11 @@ class AnnotationOverlay(QObject):
             if tool == "cursor":
                 self.catcher.hide()
             else:
+                if not self._screen_rect.isNull():
+                    self.catcher.setGeometry(self._screen_rect)
+                open_on_screen(self.catcher, self._screen_rect)
                 self.catcher.show()
+                settle(self.catcher, self._screen_rect)
                 self.catcher.raise_()
             self._sync_preview()
         self.tool_changed.emit(tool)
@@ -666,7 +733,8 @@ class AnnotationOverlay(QObject):
         self.recorder.set_preview(self.active and (self.tool == "blur" or self._lens_local() or self._zoom_preview_on()))
 
     def _zoom_preview_on(self) -> bool:
-        return bool(self.fx("zoom")) and bool(self.fx("zoom_preview")) and self.lens_excluded and self.recorder.lens_in_video
+        outside = self.lens_excluded or (self.hypr and not self.preview_screen.isNull())
+        return bool(self.fx("zoom")) and bool(self.fx("zoom_preview")) and outside and self.recorder.lens_in_video
 
     def _zoom_visible(self) -> bool:
         """O zoom está ligado ou ainda terminando a animação de saída."""
@@ -674,24 +742,67 @@ class AnnotationOverlay(QObject):
 
     def _sync_zoom_windows(self) -> None:
         """Moldura (área enquadrada) e miniatura ao vivo do zoom — só quando ficam fora do vídeo."""
-        usable = self.active and self.lens_excluded and self.recorder.lens_in_video
+        # no Hyprland a moldura não sai do vídeo: é desenhada por fora do enquadramento (ver _ZoomFrame)
+        usable = self.active and (self.lens_excluded or self.hypr) and self.recorder.lens_in_video
         z, vx, vy = self.recorder.view_transform()
         zooming = usable and z > 1.002
         fr = self.zoomframe
         if zooming and self.fx("zoom_frame"):
             s = self.frame_scale
             fw, fh = self.recorder.source.out_size()
-            fr.clearMask()
-            fr.set_view(QRectF(self.capture.x() + vx / s, self.capture.y() + vy / s, fw / z / s, fh / z / s))
-        elif not fr.view.isNull():
-            fr.set_view(QRectF())
-            fr.setMask(QRegion(0, 0, 1, 1))
+            view = QRectF(self.capture.x() + vx / s, self.capture.y() + vy / s, fw / z / s, fh / z / s)
+            if self.hypr and not self.lens_excluded:
+                # na própria camada de anotações (janela que sempre funciona no Hyprland), por fora da área
+                # enquadrada: aparece na tela e fica fora do vídeo com zoom
+                self._set_zoom_view(view)
+            else:
+                fr.outside = 0.0
+                fr.clearMask()
+                fr.set_view(view)
+        else:
+            self._set_zoom_view(QRectF())
+            if not fr.view.isNull():
+                fr.set_view(QRectF())
+                fr.setMask(QRegion(0, 0, 1, 1))
         pv = self.zoomview
         show = usable and self._zoom_preview_on()
         pv.set_shown(show)
         if show:
             pv.update()
         self._sync_preview()
+
+    _ZOOM_MARGIN = 14.0
+
+    def _set_zoom_view(self, view: QRectF) -> None:
+        if view == self._zoom_view:
+            return
+        old, self._zoom_view = self._zoom_view, view
+        m = self._ZOOM_MARGIN + 8
+        region = QRegion()
+        for r in (old, view):
+            if not r.isNull():
+                outer = r.adjusted(-m, -m, m, m).toAlignedRect()
+                region += QRegion(outer) - QRegion(r.adjusted(4, 4, -4, -4).toAlignedRect())
+        self.canvas.update(region)
+
+    def _paint_zoom_view(self, p: QPainter) -> None:
+        """Moldura do pan (Hyprland): por fora do enquadramento, para não entrar no vídeo com zoom."""
+        if self._zoom_view.isNull():
+            return
+        m = self._ZOOM_MARGIN
+        r = self._zoom_view.adjusted(-m, -m, m, m)
+        p.save()
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(0, 0, 0, 110), 4))
+        p.drawRoundedRect(r, 6, 6)
+        p.setPen(QPen(QColor(99, 193, 238, 235), 2))
+        p.drawRoundedRect(r, 6, 6)
+        p.setPen(QPen(QColor("#63c1ee"), 4, Qt.SolidLine, Qt.RoundCap))
+        n = min(22.0, r.width() / 4, r.height() / 4)
+        for cx, cy, sx, sy in ((r.left(), r.top(), 1, 1), (r.right(), r.top(), -1, 1), (r.left(), r.bottom(), 1, -1), (r.right(), r.bottom(), -1, -1)):
+            p.drawLine(QPointF(cx, cy), QPointF(cx + sx * n, cy))
+            p.drawLine(QPointF(cx, cy), QPointF(cx, cy + sy * n))
+        p.restore()
 
     def _sync_lens(self) -> None:
         """Atualiza a lupa do vídeo e a janela da lupa para a posição atual do ponteiro."""
@@ -934,6 +1045,7 @@ class AnnotationOverlay(QObject):
             self._paint_spotlight(p)
         if self.layer is not None:
             p.drawPixmap(0, 0, self.layer)
+        self._paint_zoom_view(p)
         if self.live is not None:
             if self.live.kind == "blur":
                 p.setPen(QPen(QColor(255, 255, 255, 220), 1.5, Qt.DashLine))

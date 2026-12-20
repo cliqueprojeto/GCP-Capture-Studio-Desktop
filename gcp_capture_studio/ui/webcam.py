@@ -32,12 +32,15 @@ class WebcamBubble(QWidget):
     geometry_changed = Signal()
 
     def __init__(self, settings):
+        from ..platform.hyprland import managed
+
         super().__init__(
             None,
-            Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus,
+            managed(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus),
         )
         self.settings = settings
         mac.keep_floating(self, 3)
+        self.setWindowTitle("GCP Capture Studio — webcam")
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setCursor(Qt.SizeAllCursor)
@@ -97,6 +100,9 @@ class WebcamBubble(QWidget):
             self.move(pos[0], pos[1])
         else:
             self.move(screen.right() - size.width() - 36, screen.bottom() - size.height() - 96)
+        from ..platform.hyprland import open_on_screen
+
+        open_on_screen(self)
         self.show()
         self.raise_()
         return True

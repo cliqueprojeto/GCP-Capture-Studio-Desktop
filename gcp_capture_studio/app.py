@@ -37,15 +37,28 @@ def _register_with_portal() -> None:
         pass
 
 
+def _make_bridge(parent):
+    """Ponte com o compositor: KWin (KDE Plasma) ou Hyprland (Omarchy e outros)."""
+    from .platform.kwin import KWinBridge
+
+    if sys.platform.startswith("linux"):
+        from .platform import hyprland
+
+        if hyprland.is_hyprland():
+            bridge = hyprland.HyprlandBridge(parent)
+            if bridge.available:
+                return bridge
+    return KWinBridge(parent)
+
+
 class Controller(QObject):
-    def __init__(self, app: QApplication):
+    def __init__(self, app: QApplication, server_name: str = ""):
         super().__init__()
         from .editor import bridge
         from .engine import portal as portal_mod
         from .engine.recorder import Recorder
         from .platform.clicks import ClickWatcher
         from .platform.hotkeys import GlobalHotkeys
-        from .platform.kwin import KWinBridge
         from .ui.countdown import Countdown, RegionSelector
         from .ui.launcher import Launcher
         from .ui.overlay import AnnotationOverlay
@@ -79,9 +92,16 @@ class Controller(QObject):
         self.updater.checked.connect(self._update_checked)
         self._update_dialog = None
         self.recorder = Recorder(self)
-        self.kwin = KWinBridge(self)
+        self.kwin = _make_bridge(self)
+        self.hyprland = getattr(self.kwin, "kind", "") == "hyprland"
+        self._hypr_clicks = False
+        self._hypr_keys = False
         self.clicks = ClickWatcher(self)
         self.hotkeys = GlobalHotkeys(self)
+        if server_name:
+            self.hotkeys.set_server(server_name)
+            if self.hyprland:
+                self.kwin.set_server(server_name)
         self.launcher = Launcher(self.settings)
         self.overlay = AnnotationOverlay(self.settings, self.recorder, self)
         self.recbar = RecBar(self.settings)
@@ -142,6 +162,8 @@ class Controller(QObject):
         self.webcam.geometry_changed.connect(self._update_holes)
         O.zoomview.geometry_changed.connect(self._update_holes)
         self.clicks.clicked.connect(O.click)
+        if self.hyprland:
+            self.kwin.clicked.connect(O.click)
         self.clicks.combo.connect(O.show_keys)
         self.clicks.combo_released.connect(O.release_keys)
         self.hotkeys.triggered.connect(self.on_action)
@@ -220,6 +242,7 @@ class Controller(QObject):
             self.webcam.apply()
         elif key.startswith("effects."):
             self.overlay.sync_effects()
+            self._sync_zoom_tag()
             if key in ("effects.click", "effects.keys"):
                 self._sync_click_source()
         elif key in ("audio.mic_volume", "audio.sys_volume") and self.recorder.pipe is not None:
@@ -227,6 +250,10 @@ class Controller(QObject):
             el = self.recorder.pipe.get_by_name(name)
             if el is not None:
                 el.set_property("volume", int(self.settings.get(key)) / 100.0)
+
+    def _sync_zoom_tag(self) -> None:
+        on = bool(self.settings.get("effects.zoom"))
+        self.recbar.set_zoom(float(self.settings.get("effects.zoom_level") or 2.0) if on else 1.0)
 
     def _sync_webcam(self) -> None:
         """A webcam fica visível assim que é ligada, para ser posicionada antes de gravar."""
@@ -274,10 +301,32 @@ class Controller(QObject):
             key = f"effects.{action[3:]}"
             self.settings.set(key, not self.settings.get(key))
 
+    def _raise_bars(self) -> None:
+        """Barra, webcam e miniatura acima da camada de desenho (para continuarem clicáveis)."""
+        self.overlay.raise_above(self.recbar, self.webcam)
+        if self.hyprland and self.state in ("countdown", "recording", "paused"):
+            QTimer.singleShot(60, lambda: self.kwin.restack([
+                "GCP Capture Studio — entrada", "GCP Capture Studio · miniatura", "GCP Capture Studio — webcam",
+                "GCP Capture Studio · barra",
+            ]))
+
+    def _diagnose(self, event: str, delay: int = 1500) -> None:
+        """Hyprland: registra a posição das camadas (Qt × compositor) para investigar problemas de monitores."""
+        if not self.hyprland:
+            return
+        from .platform import hyprland
+
+        o = self.overlay
+        widgets = {"anotacoes": o.canvas, "desenho": o.catcher, "barra": self.recbar, "moldura": o.zoomframe,
+                   "miniatura": o.zoomview, "webcam": self.webcam}
+        QTimer.singleShot(delay, lambda: self.state in ("countdown", "recording", "paused") and hyprland.diagnose(event, widgets))
+
     def _tool_changed(self, tool: str) -> None:
+        if tool != "cursor":
+            self._diagnose(f"ferramenta {tool}")
         self.recbar.set_tool(tool)
         self._update_holes()
-        self.overlay.raise_above(self.recbar, self.webcam)
+        self._raise_bars()
 
     # -- janelas auxiliares ------------------------------------------------------
     def show_launcher(self) -> None:
@@ -551,6 +600,12 @@ class Controller(QObject):
         self.clock.stop()
         self.kwin.stop_pointer()
         self.clicks.configure(False, False)
+        if self._hypr_clicks:
+            self.kwin.watch_clicks(False)
+            self._hypr_clicks = False
+        if self._hypr_keys:
+            self.kwin.watch_keys(False)
+            self._hypr_keys = False
         if self._kwin_click:
             self.kwin.set_effect("mouseclick", False)
             self._kwin_click = False
@@ -574,7 +629,13 @@ class Controller(QObject):
         elif info["kind"] in ("test", "win", "mac", "sck"):
             geo = target.geometry()
         else:
-            match = [s for s in screens if s.geometry().topLeft() == QPoint(px, py)]
+            match = []
+            if self.hyprland:
+                # o portal do Hyprland informa o monitor pelo nome (mapping_id) ou pela posição lógica
+                name = info.get("mapping_id") or self.kwin.monitor_name_at(px, py)
+                match = [s for s in screens if name and s.name() == name]
+            if not match:
+                match = [s for s in screens if s.geometry().topLeft() == QPoint(px, py)]
             if not match and sw and sh:
                 match = [s for s in screens if s.geometry().size().width() == sw and s.geometry().height() == sh]
             got = match[0] if match else None
@@ -602,9 +663,13 @@ class Controller(QObject):
                     return
             geo = (got or target).geometry()
             # o portal informa o tamanho lógico; com escala no monitor (ex.: 125%) o fluxo tem mais pixels
-            k = self._screen_scales.get((got or target).name(), 1.0)
-            if sw and sh and k > 1.0:
-                sw, sh = round(sw * k), round(sh * k)
+            real = self.kwin.pixel_size((got or target).name()) if self.hyprland else None
+            if real:
+                sw, sh = real
+            else:
+                k = self._screen_scales.get((got or target).name(), 1.0)
+                if sw and sh and k > 1.0:
+                    sw, sh = round(sw * k), round(sh * k)
         if not sw or not sh:
             sw, sh = geo.width(), geo.height()
         scale = sw / max(1, geo.width())
@@ -635,11 +700,15 @@ class Controller(QObject):
         self.recbar.set_time(0)
         self.recbar.set_paused(False)
         self.recbar.set_history(False, False)
+        self._sync_zoom_tag()
         self._place_bar()
         self._excluded = False
         self.recbar.set_shown(False)
-        self.recbar.show()  # mapeada (invisível) para o compositor poder excluí-la da captura
+        if not self.hyprland:
+            self.recbar.show()  # mapeada (invisível) para o compositor poder excluí-la da captura
         self.overlay.prepare_lens_window()
+        other = self._other_screen() if self.hyprland else None
+        self.overlay.preview_screen = other.geometry() if other is not None else QRect()
         self.overlay.place_private_windows(geo, local.translated(geo.topLeft()))
         self._mark_tries = 0
         QTimer.singleShot(60, self._mark)
@@ -683,8 +752,9 @@ class Controller(QObject):
                 f"{shortcut_text(s.get('shortcuts.toggle_bar'))} abre as ferramentas.",
                 QSystemTrayIcon.Information, 3500,
             )
-        self.overlay.raise_above(self.recbar, self.webcam)
+        self._raise_bars()
         self._refresh_tray()
+        self._diagnose(f"gravação iniciada ({self.settings.get('capture.mode')})", 2500)
 
     def _sync_click_source(self) -> None:
         """Liga a leitura de cliques/teclas somente enquanto há gravação e o efeito está ativo."""
@@ -692,13 +762,25 @@ class Controller(QObject):
             return
         clicks, keys = bool(self.settings.get("effects.click")), bool(self.settings.get("effects.keys"))
         ok = self.clicks.configure(clicks, keys)
-        if clicks and not ok and self.kwin.available and not self._kwin_click:
+        if self.hyprland:
+            # sem acesso a /dev/input: o Hyprland avisa cada clique (sem consumir o clique)
+            want = clicks and not ok
+            if want != self._hypr_clicks:
+                self._hypr_clicks = self.kwin.watch_clicks(want) and want
+        elif clicks and not ok and self.kwin.available and not self._kwin_click:
             # sem acesso aos botões do mouse: usa a animação de clique nativa do KWin
             if not self.kwin.effect_loaded("mouseclick"):
                 self._kwin_click = self.kwin.set_effect("mouseclick", True)
         elif not clicks and self._kwin_click:
             self.kwin.set_effect("mouseclick", False)
             self._kwin_click = False
+        if self.hyprland:
+            # sem acesso a /dev/input: as combinações com Ctrl/Alt/Super vêm do Hyprland
+            want_keys = keys and not ok
+            if want_keys != self._hypr_keys:
+                self._hypr_keys = self.kwin.watch_keys(want_keys, self.hotkeys.bound_combos()) and want_keys
+            if want_keys and self._hypr_keys:
+                return
         if keys and not ok:
             self.settings.set("effects.keys", False)
             self.tray.showMessage(
@@ -711,6 +793,15 @@ class Controller(QObject):
         h = self.recbar.height()
         return self.capture_local.bottom() + h + 8 <= self.screen_geo.height() or self.capture_local.top() - h - 8 >= 0
 
+    def _capture_global(self) -> QRect:
+        return self.capture_local.translated(self.screen_geo.topLeft())
+
+    def _other_screen(self):
+        """Outro monitor (não gravado), onde a barra fica visível sem entrar no vídeo."""
+        cap = self._capture_global()
+        others = [s for s in QGuiApplication.screens() if not s.geometry().intersects(cap)]
+        return others[0] if others else None
+
     def _place_bar(self) -> None:
         """Posição inicial do widget: a escolhida pelo usuário ou o topo central da tela gravada."""
         self.recbar.set_expanded(False)
@@ -718,7 +809,18 @@ class Controller(QObject):
         bw, bh = self.recbar.width(), self.recbar.height()
         g, c = self.screen_geo, self.capture_local
         pos = self.settings.get("capture.bar_pos")
-        if pos and self._bar_area(QPoint(pos[0] + bw // 2, pos[1] + bh // 2)).contains(QPoint(pos[0] + bw // 2, pos[1] + bh // 2)):
+        other = self._other_screen() if not getattr(self.kwin, "can_exclude", True) else None
+        if other is not None:
+            # Hyprland não tira a barra do vídeo: com mais de um monitor, ela fica no monitor não gravado
+            # (ou onde o usuário a deixou, desde que fora da área gravada)
+            saved = QRect(pos[0], pos[1], bw, bh) if pos else QRect()
+            on_screen = not saved.isNull() and QGuiApplication.screenAt(saved.center()) is not None
+            if on_screen and not saved.intersects(self._capture_global()):
+                x, y = pos
+            else:
+                og = other.geometry()
+                x, y = og.x() + (og.width() - bw) // 2, og.y() + 48
+        elif pos and self._bar_area(QPoint(pos[0] + bw // 2, pos[1] + bh // 2)).contains(QPoint(pos[0] + bw // 2, pos[1] + bh // 2)):
             x, y = pos
         else:
             x = g.x() + c.center().x() - bw // 2
@@ -752,6 +854,11 @@ class Controller(QObject):
                     macnative.exclude(ids)
                 count = len(ids)
             self._marked(count)
+        elif not getattr(self.kwin, "can_exclude", True):
+            # Hyprland: janelas ocultas no compartilhamento viram caixas pretas no vídeo; a barra
+            # segue a regra de ficar fora da área gravada e a lupa/zoom aparecem só no vídeo
+            self._mark_tries = 99
+            self._marked(0)
         else:
             self.kwin.hide_from_capture(HIDDEN_PREFIX)
 
@@ -785,7 +892,8 @@ class Controller(QObject):
         if self._excluded:
             want = widget
         else:
-            want = (widget and not full and self._bar_fits_outside()) or not self.hotkeys.is_global
+            outside = not self.recbar.geometry().intersects(self._capture_global())
+            want = (widget and (outside or (not full and self._bar_fits_outside()))) or not self.hotkeys.is_global
         if self.recbar.expanded:
             want = True  # aberta pelo usuário: permanece
         self.set_bar_visible(want)
@@ -815,9 +923,9 @@ class Controller(QObject):
         self.settings.set("capture.bar_pos", [self.recbar.x(), self.recbar.y()])
 
     def _bar_area(self, point: QPoint) -> QRect:
-        """Monitor em que a barra pode ficar. No macOS, qualquer um: ela serve de controle à parte da tela gravada.
-        Nos demais sistemas, o monitor gravado (no Wayland, o compositor é quem posiciona as janelas)."""
-        screen = QGuiApplication.screenAt(point) if sys.platform == "darwin" else None
+        """Monitor em que a barra pode ficar. No macOS e no Hyprland, qualquer um: ela serve de controle à parte
+        da tela gravada. Nos demais, o monitor gravado."""
+        screen = QGuiApplication.screenAt(point) if sys.platform == "darwin" or self.hyprland else None
         return screen.geometry() if screen is not None else self.screen_geo
 
     def _keep_bar_on_screen(self) -> None:
@@ -832,7 +940,7 @@ class Controller(QObject):
             return
         self.recbar.set_shown(on)
         if on:
-            self.overlay.raise_above(self.recbar, self.webcam)
+            self._raise_bars()
         self._update_holes()
         self._refresh_tray()
 
@@ -1091,9 +1199,25 @@ def main(argv: list[str] | None = None) -> int:
     if "--gravacao-teste" in argv:
         i = argv.index("--gravacao-teste")
         return _record_test(argv[i + 1] if len(argv) > i + 1 else os.path.expanduser("~"))
-    if sys.platform.startswith("linux") and "QT_QPA_PLATFORM" not in os.environ:
-        # XWayland/X11: permite janelas sempre no topo, posicionamento livre e cliques que atravessam a camada de anotações
+    on_hyprland = False
+    if sys.platform.startswith("linux"):
+        from .platform import hyprland
+
+        on_hyprland = hyprland.is_hyprland()
+    if on_hyprland and "GCP_CAPTURE_ORIG_ENV" not in os.environ:
+        import json
+
+        os.environ["GCP_CAPTURE_ORIG_ENV"] = json.dumps({k: os.environ.get(k) for k in ("QT_QPA_PLATFORM", "QT_SCREEN_SCALE_FACTORS")})
+    if sys.platform.startswith("linux") and ("QT_QPA_PLATFORM" not in os.environ or on_hyprland):
+        # XWayland/X11: permite janelas sempre no topo, posicionamento livre e cliques que atravessam a camada de anotações.
+        # No Hyprland vale mesmo com QT_QPA_PLATFORM definido (o Omarchy usa "wayland;xcb"): em Wayland nativo
+        # o programa não consegue posicionar a barra, a lupa nem a camada de anotações.
         os.environ["QT_QPA_PLATFORM"] = os.environ.get("GCP_CAPTURE_QPA", "xcb")
+    if on_hyprland and not any(os.environ.get(v) for v in ("QT_SCREEN_SCALE_FACTORS", "QT_SCALE_FACTOR")):
+        # XWayland em pixels reais (force_zero_scaling, padrão do Omarchy): interface no tamanho certo em telas HiDPI
+        factors = hyprland.screen_scale_env()
+        if factors:
+            os.environ["QT_SCREEN_SCALE_FACTORS"] = factors
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(argv)
     if sys.platform == "darwin":
@@ -1121,10 +1245,39 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     QLocalServer.removeServer(APP_ID)
     server = QLocalServer()
+    server.setSocketOptions(QLocalServer.UserAccessOption)
     server.listen(APP_ID)
 
-    ctl = Controller(app)
-    server.newConnection.connect(lambda: (server.nextPendingConnection(), ctl.show_launcher()))
+    ctl = Controller(app, server.fullServerName())
+
+    def on_message(conn) -> None:
+        """Mensagens de outra abertura ("show") e dos atalhos do Hyprland ("action:…", "click:…")."""
+        for raw in bytes(conn.readAll()).decode("utf-8", "replace").split("\n"):
+            msg = raw.strip()
+            if msg.startswith("action:"):
+                action = msg[7:]
+                if action in SHORTCUT_ACTIONS:
+                    ctl.on_action(action)
+            elif msg.startswith("click:"):
+                if ctl.state in ("recording", "paused") and ctl._hypr_clicks:
+                    ctl.overlay.click(msg[6:])
+            elif msg.startswith("keys:"):
+                if ctl.state in ("recording", "paused") and ctl._hypr_keys:
+                    from .platform.hyprland import combo_label
+
+                    ctl.overlay.show_keys(combo_label(msg[5:]), held=False)
+            elif msg:
+                ctl.show_launcher()
+
+    def on_connection() -> None:
+        while server.hasPendingConnections():
+            conn = server.nextPendingConnection()
+            conn.readyRead.connect(lambda c=conn: on_message(c))
+            conn.disconnected.connect(conn.deleteLater)
+            if conn.bytesAvailable():
+                on_message(conn)
+
+    server.newConnection.connect(on_connection)
     ctl.launcher.show()
     screen = QGuiApplication.primaryScreen().availableGeometry()
     ctl.launcher.adjustSize()
