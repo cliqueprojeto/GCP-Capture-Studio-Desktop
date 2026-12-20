@@ -1,6 +1,8 @@
 """Configurações: geral, vídeo, áudio (com teste de microfone), efeitos e atalhos personalizáveis."""
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor, QKeySequence
 from PySide6.QtWidgets import (
@@ -12,7 +14,26 @@ from .. import APP_NAME, __version__, theme
 from ..config import SHORTCUT_ACTIONS, default_shortcuts
 from ..editor import bridge
 from ..engine import audio, encoders
+from ..platform import macnative
 from .widgets import DevFooter, LevelMeter, Swatch, Toggle, button, label, separator
+
+
+class ShortcutEdit(QKeySequenceEdit):
+    """No Mac, Option + tecla digita um símbolo (⌥1 vira ¡): aqui vale a tecla, não o símbolo."""
+
+    def keyPressEvent(self, ev) -> None:
+        if sys.platform == "darwin" and ev.modifiers() & Qt.AltModifier:
+            from ..platform import mac
+
+            name = mac.key_name(ev.nativeVirtualKey())
+            if name:
+                mods = "".join(t for m, t in (
+                    (Qt.MetaModifier, "Meta+"), (Qt.ControlModifier, "Ctrl+"), (Qt.AltModifier, "Alt+"), (Qt.ShiftModifier, "Shift+"),
+                ) if ev.modifiers() & m)
+                self.setKeySequence(QKeySequence(mods + name))
+                self.editingFinished.emit()
+                return
+        super().keyPressEvent(ev)
 
 
 class _Bench(QThread):
@@ -64,6 +85,7 @@ def _scroll(page: QWidget) -> QScrollArea:
 
 class SettingsDialog(QDialog):
     donate = Signal()
+    permissions = Signal()
 
     def __init__(self, settings, hotkeys=None, parent=None, updater=None):
         super().__init__(parent)
@@ -175,9 +197,15 @@ class SettingsDialog(QDialog):
         else:
             self.s.set("editor.app", data)
 
+    def _setup_editor(self) -> None:
+        from .finished import EditorSetup
+
+        if EditorSetup(self.s, self).exec() == QDialog.Accepted:
+            self.s.set("editor.app", bridge.DEFAULT)
+        self._fill_editors()
+
     def _pick_editor(self) -> None:
         import os
-        import sys
 
         if sys.platform.startswith("win"):
             start = os.environ.get("ProgramFiles", "C:\\")
@@ -234,17 +262,26 @@ class SettingsDialog(QDialog):
         )
         g.addWidget(separator(), r, 0, 1, 2)
         r += 1
+        if macnative.available():
+            perm = button("Ver permissões", "check")
+            perm.clicked.connect(self.permissions.emit)
+            r = _row(g, r, "Permissões do macOS", perm, "Tela, microfone, câmera e teclas: veja o que falta e permita com um clique.")
         self.editor_combo = QComboBox()
         self.editor_combo.setFixedWidth(300)
         self.editor_combo.activated.connect(self._editor_chosen)
         self._fill_editors()
         r = _row(
             g, r, "Editor de vídeo", self.editor_combo,
-            "Kdenlive, Shotcut e OpenShot (inclusive por Snap, Flatpak ou AppImage) recebem a gravação já na linha "
-            "do tempo. Em “Escolher outro editor…” indique o programa ou o atalho dele; outros editores recebem o "
-            "arquivo de vídeo.",
+            "O GCP-Video Editor, o Kdenlive, o Shotcut e o OpenShot recebem a gravação já na linha do tempo. Em "
+            "“Escolher outro editor…” indique o programa ou o atalho dele.",
         )
-        r = _row(g, r, "Enviar ao editor ao terminar a gravação", self._toggle("editor.auto_open"))
+        self.editor_btn = button("Instalar ou atualizar o GCP-Video Editor", "refresh")
+        self.editor_btn.clicked.connect(self._setup_editor)
+        g.addWidget(self.editor_btn, r, 0, 1, 2, Qt.AlignRight)
+        r += 1
+        r = _row(g, r, "Abrir direto no editor ao terminar", self._toggle("editor.auto_open"),
+            "Desligado, uma janela oferece o editor, “Abrir com…” e a pasta da gravação.",
+        )
         r = _row(
             g, r, "Fechar o gravador ao enviar ao editor", self._toggle("editor.close_after"),
             "Evita gravar por cima sem querer: depois de parar, fica aberto só o editor.",
@@ -333,7 +370,13 @@ class SettingsDialog(QDialog):
         r = _row(g, r, "Otimização automática", row, "Mede cada codificador em 1080p e escolhe a combinação mais fluida para este computador.")
         self.bench_out = label("", "small", wrap=True)
         g.addWidget(self.bench_out, r, 0, 1, 2)
-        if not any(e.hardware for e in encoders.available()):
+        if not any(e.hardware for e in encoders.available()) and sys.platform == "darwin":
+            r += 1
+            g.addWidget(label(
+                "A captura e o recorte da tela usam a GPU. Neste computador o macOS não oferece codificação H.264 pela "
+                "GPU, então a compressão do vídeo é feita pelo processador, em tempo real.", "small", wrap=True,
+            ), r, 0, 1, 2)
+        elif not any(e.hardware for e in encoders.available()):
             r += 1
             tip = label(
                 "Nenhum codificador por GPU foi detectado no GStreamer. Em placas AMD/Intel, instale o pacote "
@@ -370,7 +413,7 @@ class SettingsDialog(QDialog):
         page, g = _page()
         r = 0
         mics = [("Padrão do sistema", "default")] + [(d.label, d.name) for d in audio.microphones()]
-        outs = [("Saída padrão do sistema", "default")] + [(d.label, d.name) for d in audio.outputs()]
+        outs = [("Tudo o que toca no computador" if audio.system_native() else "Saída padrão do sistema", "default")] + [(d.label, d.name) for d in audio.outputs()]
         r = _row(g, r, "Gravar microfone", self._toggle("audio.mic_enabled"))
         self.mic_combo = self._combo("audio.mic_device", mics, 320)
         self.mic_combo.activated.connect(lambda _i: self._meter())
@@ -501,7 +544,7 @@ class SettingsDialog(QDialog):
         r = _row(
             g, r, "Mostrar combinações de teclas", self._toggle("effects.keys"),
             "Exibe na tela, em caixas animadas, atalhos como Ctrl + C ou F5. Digitação comum (inclusive senhas) "
-            "nunca é exibida. Requer que o usuário pertença ao grupo “input”.",
+            "nunca é exibida." + (" Requer que o usuário pertença ao grupo “input”." if sys.platform.startswith("linux") else ""),
         )
         r = _row(g, r, "Estilo das teclas", self._combo("effects.keys_style", [("Teclas em relevo (claro)", "keycap"), ("Faixa escura", "dark")]))
         r = _row(g, r, "Efeito de entrada", self._combo("effects.keys_anim", [("Saltar (pop)", "pop"), ("Deslizar", "slide"), ("Esmaecer", "fade")]))
@@ -523,6 +566,8 @@ class SettingsDialog(QDialog):
         kind = getattr(self.hotkeys, "backend", "none")
         note = {
             "kde": "Os atalhos são globais: funcionam com qualquer janela em foco. Os de ferramentas e efeitos ficam ativos apenas durante a gravação.",
+            "win": "Os atalhos são globais: funcionam com qualquer janela em foco. Os de ferramentas e efeitos ficam ativos apenas durante a gravação."
+            + (" Se F9 e F10 controlarem a mídia no seu teclado, use ⌃⌥R para gravar ou pausar e ⌃⌥P para parar." if sys.platform == "darwin" else ""),
             "portal": "Os atalhos são registrados no sistema; o ambiente pode pedir confirmação na primeira vez.",
         }.get(kind, "Neste ambiente os atalhos funcionam quando uma janela do aplicativo está em foco.")
         g.addWidget(label(note, "small", wrap=True), r, 0, 1, 3)
@@ -537,7 +582,7 @@ class SettingsDialog(QDialog):
                 g.addWidget(head, r, 0, 1, 3)
                 r += 1
             g.addWidget(label(text), r, 0)
-            ed = QKeySequenceEdit(QKeySequence(self.s.get(f"shortcuts.{action}") or ""))
+            ed = ShortcutEdit(QKeySequence(self.s.get(f"shortcuts.{action}") or ""))
             ed.setMaximumSequenceLength(1)
             ed.setClearButtonEnabled(True)
             ed.setFixedWidth(190)
@@ -591,7 +636,7 @@ class SettingsDialog(QDialog):
         lay.addWidget(label(f"Versão {__version__}", "muted"))
         lay.addSpacing(6)
         lay.addWidget(label(
-            "Gravador de tela para Linux com anotações e efeitos do mouse em tempo real, "
+            "Gravador de tela com anotações e efeitos do mouse em tempo real, "
             "captura acelerada por GPU e envio direto ao editor de vídeo.", wrap=True,
         ))
         lay.addSpacing(10)
@@ -608,7 +653,7 @@ class SettingsDialog(QDialog):
         lay.addSpacing(6)
         lay.addWidget(support, 0, Qt.AlignLeft)
         lay.addSpacing(14)
-        lay.addWidget(label("Tecnologias: Qt 6 · GStreamer · PipeWire · FFmpeg · Kdenlive, Shotcut e OpenShot (editores).", "small", wrap=True))
+        lay.addWidget(label("Tecnologias: Qt 6 · GStreamer · PipeWire · FFmpeg · ScreenCaptureKit · GCP-Video Editor.", "small", wrap=True))
         return page
 
     def showEvent(self, ev) -> None:

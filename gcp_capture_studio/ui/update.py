@@ -62,16 +62,30 @@ class UpdateDialog(QDialog):
     def _progress(self, pct: int) -> None:
         self.bar.setValue(pct)
         if pct >= 100:
-            self.status.setText("Conferindo e instalando — o sistema pode pedir a sua senha.")
+            self.status.setText("Conferindo e preparando a nova versão…")
 
     def _installed(self, ok: bool, message: str) -> None:
         self.bar.hide()
         if ok and message == "exe":
             self.done(2)  # o instalador do Windows assume: o programa se encerra
             return
+        if ok and message == "restart":
+            self.status.setText(f"Versão {self.info.get('version')} pronta. Reabra o programa para usá-la — suas configurações e permissões são mantidas.")
+            self.go.setText("Reiniciar agora")
+            self.go.setEnabled(True)
+            self.go.clicked.disconnect()
+            self.go.clicked.connect(self._restart)
+            return
         self.status.setText(message)
         self.go.setEnabled(not ok)
         if ok:
+            self.go.hide()
+
+    def _restart(self) -> None:
+        if self.updater.restart():
+            self.done(2)
+        else:
+            self.status.setText("Feche e abra o programa para usar a nova versão.")
             self.go.hide()
 
     def done(self, code: int) -> None:

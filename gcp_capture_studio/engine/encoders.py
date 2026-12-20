@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from dataclasses import dataclass
 
@@ -43,17 +44,23 @@ _cache: list[Encoder] | None = None
 def _works(enc: Encoder) -> bool:
     if Gst.ElementFactory.find(enc.id) is None:
         return False
+    # alguns Macs anunciam a GPU e só falham (ou não entregam nada) ao codificar em alta definição:
+    # lá, o codificador só é aceito se produzir vídeo de verdade
+    mac = sys.platform == "darwin"
+    w, h = (1280, 720) if mac else (640, 360)
+    got = [0]
     try:
         pipe = Gst.parse_launch(
-            f"videotestsrc num-buffers=8 ! video/x-raw,width=640,height=360,framerate=30/1 ! "
-            f"videoconvert ! video/x-raw,format={enc.raw_format} ! {enc.id} ! fakesink"
+            f"videotestsrc num-buffers=8 ! video/x-raw,width={w},height={h},framerate=30/1 ! "
+            f"videoconvert ! video/x-raw,format={enc.raw_format} ! {enc.id} ! fakesink name=s signal-handoffs=true"
         )
+        pipe.get_by_name("s").connect("handoff", lambda _s, buf, _p: got.__setitem__(0, got[0] + buf.get_size()))
     except Exception:
         return False
     pipe.set_state(Gst.State.PLAYING)
     msg = pipe.get_bus().timed_pop_filtered(4 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
     pipe.set_state(Gst.State.NULL)
-    return msg is not None and msg.type == Gst.MessageType.EOS
+    return msg is not None and msg.type == Gst.MessageType.EOS and (got[0] > 0 or not mac)
 
 
 def available(refresh: bool = False) -> list[Encoder]:

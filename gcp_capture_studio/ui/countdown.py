@@ -1,11 +1,14 @@
 """Contagem regressiva antes da gravação e seletor de região/janela."""
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QObject, QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from .. import theme
+from ..platform import mac
 
 _TOP = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint | Qt.Tool
 
@@ -18,6 +21,7 @@ class Countdown(QWidget):
 
     def __init__(self):
         super().__init__(None, _TOP | Qt.WindowDoesNotAcceptFocus)
+        mac.keep_floating(self, 5)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.resize(460, 250)
@@ -106,6 +110,7 @@ class _SelectorPane(QWidget):
 
     def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        mac.keep_floating(self, 6)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle("Selecionar área — GCP Capture Studio")
         self.setMouseTracking(True)
@@ -127,7 +132,10 @@ class _SelectorPane(QWidget):
         self.start = None
         self.rect_sel = current.translated(-self.origin) if current and mode == "region" else QRect()
         self.hover = QRect()
-        self.showFullScreen()
+        if sys.platform == "darwin":
+            self.show()  # tela cheia no macOS criaria uma mesa nova em cada monitor
+        else:
+            self.showFullScreen()
         self.setGeometry(screen_geometry)
         self.raise_()
         if focus:

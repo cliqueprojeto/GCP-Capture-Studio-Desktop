@@ -6,7 +6,8 @@ from PySide6.QtGui import QColor, QPainter, QPen, QRegion
 from PySide6.QtWidgets import QButtonGroup, QColorDialog, QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
 
 from .. import theme
-from ..config import SHORTCUT_ACTIONS
+from ..config import SHORTCUT_ACTIONS, shortcut_text
+from ..platform import mac
 from .widgets import LevelMeter, Swatch, tool_button, vline
 
 PALETTE = ["#ef4444", "#f59e0b", "#facc15", "#34d399", "#63c1ee", "#7c5cff", "#ffffff", "#0b0f19"]
@@ -31,6 +32,7 @@ class RecBar(QWidget):
     geometry_changed = Signal()
     expanded_changed = Signal(bool)
     dragged = Signal()
+    private_window = Signal(object)  # janela auxiliar que não pode entrar no vídeo
 
     def __init__(self, settings):
         super().__init__(
@@ -38,6 +40,7 @@ class RecBar(QWidget):
             # janela gerenciada: o compositor consegue mantê-la visível na tela e fora do vídeo
             Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus,
         )
+        mac.keep_floating(self, 5)
         self.settings = settings
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -195,11 +198,11 @@ class RecBar(QWidget):
 
     def _tip(self, text: str, action: str) -> str:
         key = self.settings.get(f"shortcuts.{action}")
-        return f"{text} ({key})" if key else text
+        return f"{text} ({shortcut_text(key, action)})" if key else text
 
     def _idle_hint(self) -> str:
         key = self.settings.get("shortcuts.toggle_bar")
-        return "Passe o mouse sobre um item para ver o nome e o atalho · arraste a barra para mover" + (f" · {key} recolhe" if key else "")
+        return "Passe o mouse sobre um item para ver o nome e o atalho · arraste a barra para mover" + (f" · {shortcut_text(key)} recolhe" if key else "")
 
     def eventFilter(self, obj, ev) -> bool:
         t = ev.type()
@@ -273,6 +276,19 @@ class RecBar(QWidget):
     def _pick_color(self) -> None:
         dlg = QColorDialog(QColor(self.settings.get("tools.color")), None)
         dlg.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        if mac.IS_MAC:
+            # acima da camada de desenho, fora do vídeo e no mesmo monitor da barra
+            dlg.setWindowTitle(HIDDEN_PREFIX + " cor do traço")
+            dlg.setWindowFlag(Qt.FramelessWindowHint, True)
+            dlg.setOption(QColorDialog.DontUseNativeDialog, True)
+            dlg.setCurrentColor(QColor(self.settings.get("tools.color")))
+            mac.keep_floating(dlg, 6)
+            self.private_window.emit(dlg)
+            dlg.adjustSize()
+            area, bar = self.screen().availableGeometry(), self.geometry()
+            y = bar.bottom() + 8 if bar.bottom() + 8 + dlg.height() <= area.bottom() else bar.top() - 8 - dlg.height()
+            x = max(area.left(), min(bar.center().x() - dlg.width() // 2, area.right() - dlg.width()))
+            dlg.move(x, max(area.top(), y))
         if dlg.exec():
             self.settings.set("tools.color", dlg.selectedColor().name())
         else:
@@ -332,6 +348,8 @@ class RecBar(QWidget):
         self.state.setStyleSheet(f"color: {color};")
         self.pause_btn.setIcon(theme.icon("play" if paused else "pause", theme.TEXT, 20))
         self.pause_btn.setToolTip(self._tip("Retomar" if paused else "Pausar", "record_pause"))
+        if self._hovered is self.pause_btn:
+            self.hint.setText(self.pause_btn.toolTip())
 
     def set_history(self, can_undo: bool, can_redo: bool) -> None:
         self.undo_btn.setEnabled(can_undo)

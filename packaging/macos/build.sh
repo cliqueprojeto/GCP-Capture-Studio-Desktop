@@ -1,7 +1,6 @@
 #!/bin/sh
-# Gera o GCP Capture Studio.app e a imagem .dmg para macOS (Apple Silicon).
-# Pré-requisitos (Homebrew): gstreamer pygobject3 py3cairo ffmpeg; PyInstaller e PySide6 num venv
-# criado com --system-site-packages (veja .github/workflows/macos.yml).
+# Gera o GCP Capture Studio.app e a imagem .dmg para a arquitetura deste Mac (Intel ou Apple Silicon).
+# Pré-requisitos: Ferramentas de Linha de Comando do Xcode e um venv com packaging/macos/requirements.txt ativado.
 set -e
 cd "$(dirname "$0")/../.."
 NAME="GCP Capture Studio"
@@ -34,29 +33,23 @@ EOF
 iconutil -c icns "$ICONSET" -o build/app.icns
 export APP_ICNS="$PWD/build/app.icns"
 
-# o GStreamer examina os plugins num processo auxiliar
-GST_SCANNER="$(brew --prefix gstreamer)/libexec/gstreamer-1.0/gst-plugin-scanner"
-[ -f "$GST_SCANNER" ] || GST_SCANNER="$(find "$(brew --prefix)" -name gst-plugin-scanner -type f 2>/dev/null | head -n 1)"
-export GST_SCANNER
-
-# versão mínima do macOS: a mais alta exigida pelas bibliotecas do Homebrew incluídas
-MIN_MACOS=$(otool -l "$(brew --prefix gstreamer)/lib/libgstreamer-1.0.0.dylib" | awk '/minos/{print $2; exit}')
-export MIN_MACOS="${MIN_MACOS:-14.0}"
-echo "macOS mínimo: $MIN_MACOS"
-
+sh packaging/macos/native/build.sh
 pyinstaller --noconfirm --clean --distpath dist --workpath build/pyi packaging/macos/app.spec
 
 APP="dist/$NAME.app"
-# ffmpeg e ffprobe com as próprias bibliotecas, isolados das do Qt Multimedia
+BUNDLE_ID=br.com.gestaoculturalpro.CaptureStudio
+# ffmpeg e ffprobe numa pasta própria; o download fica guardado entre uma compilação e outra
+FFCACHE="$HOME/Library/Caches/gcp-capture-build/ffmpeg-9.1-$ARCH"
+[ -x "$FFCACHE/ffmpeg" ] && [ -x "$FFCACHE/ffprobe" ] || sh packaging/macos/ffmpeg.sh "$ARCH" "$FFCACHE"
 FF="$APP/Contents/Frameworks/ffmpeg"
-mkdir -p "$FF/lib"
-cp "$(brew --prefix)/bin/ffmpeg" "$(brew --prefix)/bin/ffprobe" "$FF/"
-chmod u+w "$FF/ffmpeg" "$FF/ffprobe"
-dylibbundler -of -b -x "$FF/ffmpeg" -x "$FF/ffprobe" -d "$FF/lib" -p @executable_path/lib/ > build/dylibbundler.log
-"$FF/ffmpeg" -hide_banner -version | head -n 1
-# assinatura ad hoc de cada binário e do pacote inteiro (exigida para rodar em Apple Silicon)
-find "$FF" -type f \( -name "*.dylib" -o -name ffmpeg -o -name ffprobe \) -exec codesign --force --sign - {} \;
+mkdir -p "$FF"
+cp "$FFCACHE/ffmpeg" "$FFCACHE/ffprobe" "$FF/"
+cp "$FFCACHE/LICENSE-FFmpeg.txt" LICENSE "$APP/Contents/Resources/"
+codesign --force --sign - "$FF/ffmpeg" "$FF/ffprobe"
 codesign --force --deep --sign - "$APP"
+# o requisito fixo pelo identificador faz o macOS reconhecer as versões seguintes como o mesmo programa:
+# as permissões concedidas continuam valendo depois de cada atualização
+codesign --force --sign - --identifier "$BUNDLE_ID" -r="designated => identifier \"$BUNDLE_ID\"" "$APP"
 codesign --verify --deep --strict "$APP" && echo "assinatura ok"
 
 # imagem .dmg com atalho para a pasta Aplicativos
@@ -64,7 +57,9 @@ STAGE=dist/macos
 mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Aplicativos"
-DMG="dist/GCP-Capture-Studio-$VER-macOS-$ARCH.dmg"
+# o nome da versão Intel vem antes na lista do GitHub: programas 1.5.0 (só Apple Silicon) usam o último .dmg
+if [ "$ARCH" = x86_64 ]; then FILE="GCP-Capture-Studio-$VER-Intel-macOS.dmg"; else FILE="GCP-Capture-Studio-$VER-macOS-$ARCH.dmg"; fi
+DMG="dist/$FILE"
 rm -f "$DMG"
 hdiutil create -volname "$NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 rm -rf "$STAGE"

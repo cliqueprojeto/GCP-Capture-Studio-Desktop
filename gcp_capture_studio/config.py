@@ -50,12 +50,31 @@ SHORTCUT_ACTIONS: dict[str, tuple[str, str, str]] = {
 }
 
 
+# no Mac, alternativas sempre ativas para F9 e F10 (que podem ser teclas de mídia, dependendo do teclado)
+MAC_ALTERNATES = {"record_pause": "Meta+Alt+R", "record_stop": "Meta+Alt+P"}
+
+
 def default_shortcuts() -> dict[str, str]:
     keys = {k: v[2] for k, v in SHORTCUT_ACTIONS.items()}
     if sys.platform == "darwin":
-        # o macOS não aceita atalhos globais só com Option (Alt): ferramentas ficam em ⌘ + Option + número
-        keys = {k: ("Ctrl+" + v if v.startswith("Alt+") else v) for k, v in keys.items()}
+        # as mesmas teclas físicas do Windows e do Linux: Alt é a Option e Ctrl é a Control, que o Qt
+        # chama de "Meta" no Mac (lá, "Ctrl" é a Command, reservada aos atalhos do sistema e dos programas)
+        keys = {k: v.replace("Ctrl+", "Meta+") for k, v in keys.items()}
     return keys
+
+
+def shortcut_text(seq: str, action: str = "") -> str:
+    """Atalho como o usuário o vê no teclado: ⌃⌥L no Mac, Ctrl+Alt+L nos demais."""
+    if not seq or sys.platform != "darwin":
+        return seq or ""
+
+    def symbols(text: str) -> str:
+        for name, sym in (("Meta+", "⌃"), ("Alt+", "⌥"), ("Shift+", "⇧"), ("Ctrl+", "⌘")):
+            text = text.replace(name, sym)
+        return text
+
+    alt = MAC_ALTERNATES.get(action, "")
+    return symbols(seq) + (f" ou {symbols(alt)}" if alt and alt != seq else "")
 
 
 DEFAULTS: dict = {
@@ -115,11 +134,11 @@ DEFAULTS: dict = {
         "zoom_preview_pos": None,
     },
     "tools": {"color": "#ef4444", "width": 5, "text_size": 28, "blur_strength": 14},
-    "editor": {"app": "kdenlive", "custom_path": "", "auto_open": True, "close_after": True},
+    "editor": {"app": "gcpvideo", "custom_path": "", "auto_open": False, "close_after": True},
     "shortcuts": default_shortcuts(),
     "portal": {"tokens": {}},  # permissão de captura lembrada por monitor
     "updates": {"frequency": "startup", "last_check": ""},  # startup | daily | weekly | never
-    "ui": {"first_run": True},
+    "ui": {"first_run": True, "schema": 2},
 }
 
 
@@ -148,7 +167,9 @@ class Settings(QObject):
     def load(self) -> None:
         try:
             with open(self.path, encoding="utf-8") as fh:
-                self.data = _merge(DEFAULTS, json.load(fh))
+                saved = json.load(fh)
+            self.data = _merge(DEFAULTS, saved)
+            self._migrate(saved)
         except FileNotFoundError:
             pass
         except Exception:
@@ -156,6 +177,22 @@ class Settings(QObject):
         # garante que ações novas tenham atalho
         for k, v in default_shortcuts().items():
             self.data["shortcuts"].setdefault(k, v)
+
+    def _migrate(self, saved: dict) -> None:
+        """Adapta configurações gravadas por versões anteriores, sem tocar no que o usuário personalizou."""
+        if int((saved.get("ui") or {}).get("schema") or 1) >= 2:
+            return
+        self.data["ui"]["schema"] = 2
+        editor = self.data["editor"]
+        if editor.get("app") == "kdenlive":  # padrão antigo
+            editor["app"] = "gcpvideo"
+        editor["auto_open"] = False  # ao terminar, uma janela oferece o editor padrão e "Abrir com…"
+        if sys.platform == "darwin":
+            new = default_shortcuts()
+            for action, (_t, _g, base) in SHORTCUT_ACTIONS.items():
+                old = "Ctrl+" + base if base.startswith("Alt+") else base
+                if self.data["shortcuts"].get(action) == old:
+                    self.data["shortcuts"][action] = new[action]
 
     def save(self) -> None:
         try:

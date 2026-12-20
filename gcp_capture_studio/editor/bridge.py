@@ -1,6 +1,6 @@
 """Envio da gravação ao editor de vídeo.
 
-Para Kdenlive, Shotcut e OpenShot gera um projeto do próprio editor com a gravação
+O editor padrão é o GCP-Video Editor, que recebe o vídeo e o põe na linha do tempo. Para Kdenlive, Shotcut e OpenShot gera um projeto do próprio editor com a gravação
 já posicionada na linha do tempo e abre o editor nesse projeto. Os editores são
 procurados no PATH, em Snap, Flatpak, AppImage e nos atalhos do menu (Linux), em
 Arquivos de Programas (Windows) e em /Applications (macOS). O usuário também pode
@@ -21,18 +21,22 @@ CUSTOM = "custom"  # editor escolhido pelo usuário (programa, atalho .desktop/.
 _FILE = "\0arquivo\0"  # marca a posição do arquivo nos comandos vindos de atalhos .desktop
 
 _WIN_PATHS = {  # pasta de instalação e executável no Windows
+    "gcpvideo": ("gcp-video-editor.exe", "GCP-Video Editor"),
     "kdenlive": ("kdenlive.exe", "kdenlive\\bin", "kdenlive"),
     "shotcut": ("shotcut.exe", "Shotcut"),
     "openshot": ("openshot-qt.exe", "OpenShot Video Editor"),
 }
 _MAC_APPS = {  # pacotes .app no macOS
+    "gcpvideo": ("GCP-Video Editor.app",),
     "kdenlive": ("Kdenlive.app", "kdenlive.app"),
     "shotcut": ("Shotcut.app",),
     "openshot": ("OpenShot Video Editor.app", "OpenShot.app"),
 }
 
 # nome, executáveis possíveis, id do Flatpak
+DEFAULT = "gcpvideo"  # editor da série GCP: abre o vídeo direto na linha do tempo
 EDITORS = {
+    "gcpvideo": ("GCP-Video Editor", ["gcp-video-editor"], ""),
     "kdenlive": ("Kdenlive", ["kdenlive"], "org.kde.kdenlive"),
     "shotcut": ("Shotcut", ["shotcut"], "org.shotcut.Shotcut"),
     "openshot": ("OpenShot", ["openshot-qt", "openshot"], "org.openshot.OpenShot"),
@@ -203,7 +207,7 @@ def _from_desktop(names: list[str], flatpak_id: str) -> list[str] | None:
 
 
 def _flatpak_has(app_id: str) -> bool:
-    if not shutil.which("flatpak"):
+    if not app_id or not shutil.which("flatpak"):
         return False
     try:
         out = subprocess.run(["flatpak", "info", app_id], capture_output=True, timeout=4)
@@ -267,7 +271,7 @@ def editor_family(cmd: list[str]) -> str | None:
 def editor_command(app: str, custom_path: str | None = None) -> list[str] | None:
     if app == CUSTOM:
         return custom_command(custom_path or "")
-    name, cmds, flatpak_id = EDITORS.get(app, EDITORS["kdenlive"])
+    name, cmds, flatpak_id = EDITORS.get(app, EDITORS[DEFAULT])
     for c in cmds:
         found = shutil.which(c) if (WINDOWS or MACOS) else _which(c)
         if found:
@@ -275,11 +279,11 @@ def editor_command(app: str, custom_path: str | None = None) -> list[str] | None
     if WINDOWS:
         from ..platform.win import find_program
 
-        exe, *folders = _WIN_PATHS.get(app, _WIN_PATHS["kdenlive"])
+        exe, *folders = _WIN_PATHS.get(app, _WIN_PATHS[DEFAULT])
         path = find_program(exe, *folders)
         return [path] if path else None
     if MACOS:
-        bundle = _mac_app(_MAC_APPS.get(app, _MAC_APPS["kdenlive"]))
+        bundle = _mac_app(_MAC_APPS.get(app, _MAC_APPS[DEFAULT]))
         return ["open", "-a", bundle] if bundle else None
     if _flatpak_has(flatpak_id):
         return ["flatpak", "run", flatpak_id]
@@ -653,14 +657,14 @@ def _resolve(app: str, custom_path: str | None) -> tuple[str, list[str]] | None:
 def editor_name(app: str, custom_path: str | None = None) -> str:
     if app == CUSTOM:
         return custom_name(custom_path or "") or "editor"
-    return EDITORS.get(app, EDITORS["kdenlive"])[0]
+    return EDITORS.get(app, EDITORS[DEFAULT])[0]
 
 
-def open_in_editor(video: str, app: str = "kdenlive", custom_path: str | None = None) -> tuple[bool, str]:
+def open_in_editor(video: str, app: str = DEFAULT, custom_path: str | None = None) -> tuple[bool, str]:
     """Abre a gravação no editor. Retorna (sucesso, mensagem)."""
     found = _resolve(app, custom_path)
     if found is None:
-        return False, "Nenhum editor de vídeo encontrado. Instale o Kdenlive ou escolha o seu editor em Configurações › Geral."
+        return False, "Nenhum editor de vídeo encontrado. Instale o GCP-Video Editor ou escolha o seu em “Abrir com…”."
     app, cmd = found
     name = editor_name(app, custom_path)
     try:
@@ -685,7 +689,17 @@ def open_in_editor(video: str, app: str = "kdenlive", custom_path: str | None = 
         return False, f"Não foi possível abrir o {name}: {exc}"
 
 
-def launch_editor(app: str = "kdenlive", custom_path: str | None = None) -> bool:
+def reveal(path: str) -> None:
+    """Mostra o arquivo selecionado no gerenciador de arquivos."""
+    if MACOS:
+        _spawn(["open", "-R", path])
+    elif WINDOWS:
+        subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
+    else:
+        _spawn(["xdg-open", os.path.dirname(path)])
+
+
+def launch_editor(app: str = DEFAULT, custom_path: str | None = None) -> bool:
     found = _resolve(app, custom_path)
     if not found:
         return False

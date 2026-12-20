@@ -19,6 +19,7 @@ from gi.repository import Gst  # noqa: E402
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from PySide6.QtGui import QImage
 
+from ..platform import macnative
 from . import audio, encoders
 
 Gst.init(None)
@@ -34,13 +35,15 @@ except Exception:  # noqa: BLE001
 
 @dataclass
 class CaptureSource:
-    kind: str  # pipewire | x11 | win | mac | test
+    kind: str  # pipewire | x11 | win | sck | mac | test
     node: int = 0
     open_fd: object = None  # callable -> novo fd PipeWire
     size: tuple[int, int] = (0, 0)  # tamanho do fluxo em pixels
     crop: tuple[int, int, int, int] | None = None  # x, y, w, h em pixels do fluxo
     show_cursor: bool = True
-    handle: int = 0  # Windows: HMONITOR do monitor gravado; macOS: índice do monitor
+    handle: int = 0  # Windows: HMONITOR do monitor gravado; macOS: identificador (sck) ou índice (mac) do monitor
+    rect: tuple[float, float, float, float] = (0, 0, 0, 0)  # sck: área gravada, em pontos do monitor
+    excluded: list = field(default_factory=list)  # sck: janelas do programa que ficam fora do vídeo
 
     def out_size(self) -> tuple[int, int]:
         w, h = (self.crop[2], self.crop[3]) if self.crop else self.size
@@ -80,6 +83,7 @@ class Recorder(QObject):
         self._pending = None
         self._eos_deadline = 0.0
         self._seg_started = 0.0
+        self._encoded = 0
         self._preview_on = False
         self._proc: QProcess | None = None
         self._ptr: tuple | None = None  # ponteiro em pixels do quadro
@@ -108,6 +112,13 @@ class Recorder(QObject):
                 f"d3d11screencapturesrc name=src show-cursor={'true' if s.show_cursor else 'false'}{mon} ! "
                 f"d3d11download ! videorate ! video/x-raw,framerate={fps}/1"
             )
+        if s.kind == "sck":
+            # ScreenCaptureKit: o quadro já chega recortado e no tamanho final, em ritmo constante
+            w, h = s.out_size()
+            return (
+                f"appsrc name=src is-live=true format=time block=false max-buffers=8 max-bytes=0 leaky-type=downstream "
+                f"caps=video/x-raw,format=BGRx,width={w},height={h},framerate={fps}/1 ! videorate ! video/x-raw,framerate={fps}/1"
+            )
         if s.kind == "mac":
             return (
                 f"avfvideosrc name=src capture-screen=true device-index={s.handle} "
@@ -119,10 +130,13 @@ class Recorder(QObject):
 
     def _build(self, path: str):
         s, o, enc = self.source, self.opts, self.encoder
-        parts = [self._video_source(), "videoconvert n-threads=2"]
+        native = s.kind == "sck"
+        parts = [self._video_source()] if native else [self._video_source(), "videoconvert n-threads=2"]
         sw, sh = s.size
         ow, oh = s.out_size()
-        if s.crop:
+        if native:
+            pass
+        elif s.crop:
             x, y, _, _ = s.crop
             parts.append(f"videocrop left={x} top={y} right={max(0, sw - x - ow)} bottom={max(0, sh - y - oh)}")
         elif (ow, oh) != (sw, sh) and sw and sh:
@@ -132,7 +146,7 @@ class Recorder(QObject):
         video += (
             f"vt. ! queue max-size-buffers={max(6, o.fps // 2)} max-size-time=0 max-size-bytes=0 leaky=downstream ! "
             + ("videoconvert ! video/x-raw,format=BGRx ! cairooverlay name=lens ! " if HAVE_CAIRO else "")
-            + f"videoconvert ! video/x-raw,format={enc.raw_format} ! {enc.id} name=venc ! h264parse ! "
+            + f"videoconvert{' n-threads=4' if native else ''} ! video/x-raw,format={enc.raw_format} ! {enc.id} name=venc ! h264parse ! "
             f"queue max-size-time=0 max-size-bytes=0 max-size-buffers=0 ! mux. "
         )
         # ramo de pré-visualização (lupa e desfoque), fechado por válvula quando não usado
@@ -144,13 +158,19 @@ class Recorder(QObject):
         srcs = []
         if o.mic:
             srcs.append(
-                f"{audio.source_fragment(o.mic)} ! queue max-size-time=3000000000 ! "
+                f"{audio.source_fragment(o.mic)}{' name=micsrc' if native else ''} ! queue max-size-time=3000000000 ! "
                 f"audioconvert ! audioresample ! volume name=micvol volume={o.mic_volume:.3f} ! "
                 f"level name=miclevel interval=80000000 post-messages=true ! audio/x-raw,rate=48000,channels=2"
             )
         if o.system:
+            fragment = audio.source_fragment(o.system, loopback=True)
+            if o.system == audio.SCK_AUDIO:
+                fragment = (
+                    "appsrc name=sysrc is-live=true format=time block=false max-bytes=0 "
+                    "caps=audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved"
+                )
             srcs.append(
-                f"{audio.source_fragment(o.system, loopback=True)} ! queue max-size-time=3000000000 ! "
+                f"{fragment} ! queue max-size-time=3000000000 ! "
                 f"audioconvert ! audioresample ! volume name=sysvol volume={o.system_volume:.3f} ! "
                 f"audio/x-raw,rate=48000,channels=2"
             )
@@ -188,6 +208,8 @@ class Recorder(QObject):
         if self.state != "idle":
             return
         self.source, self.opts = source, opts
+        if opts.system == audio.SCK_AUDIO and source.kind != "sck":
+            opts.system = ""
         self.encoder = encoders.pick(opts.encoder)
         if self.encoder is None:
             self.failed.emit("Nenhum codificador de vídeo H.264 disponível. Instale gst-plugins-ugly (x264).")
@@ -208,12 +230,28 @@ class Recorder(QObject):
             return
         self.segments.append(path)
         self._seg_started = time.monotonic()
+        self._encoded = 0
+        self.pipe.get_by_name("venc").get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, self._count_encoded)
         self.pipe.set_state(Gst.State.PLAYING)
+        if self.source.kind == "sck" and not self._start_native():
+            self._fail("Não foi possível iniciar a captura de tela do macOS.")
+            return
         self.timer.start()
         first = self.state == "idle"
         self.state = "recording"
         if first:
             self.started.emit()
+
+    def _start_native(self) -> bool:
+        s = self.source
+        return macnative.start_capture(
+            s.handle, s.rect, s.out_size(), self.opts.fps, s.show_cursor,
+            self.pipe.get_by_name("src"), self.pipe.get_by_name("sysrc"), s.excluded,
+        )
+
+    def _count_encoded(self, _pad, _info):
+        self._encoded += 1
+        return Gst.PadProbeReturn.OK
 
     def pause(self) -> None:
         if self.state == "recording":
@@ -263,6 +301,8 @@ class Recorder(QObject):
     def _teardown(self) -> None:
         self.timer.stop()
         self._fimg = self._fdata = None
+        if self.source is not None and self.source.kind == "sck":
+            macnative.stop_capture()  # antes do pipeline: nenhum quadro é entregue a um elemento destruído
         if self.pipe:
             self.pipe.set_state(Gst.State.NULL)
             self.pipe = None
@@ -297,10 +337,22 @@ class Recorder(QObject):
                 return
             elif t == Gst.MessageType.ERROR:
                 err, dbg = msg.parse_error()
-                self._on_error(f"{err.message}", dbg or "")
+                self._on_error(f"{err.message}", dbg or "", msg.src.get_name() if msg.src is not None else "")
                 return
         if level is not None:
             self.level.emit(level)
+        if self.source.kind == "sck" and self.state == "recording":
+            state, text = macnative.capture_state()
+            if state == 2:
+                granted = macnative.permission(macnative.SCREEN) == macnative.GRANTED
+                self._fail(
+                    f"A captura de tela foi interrompida: {text}" if granted
+                    else "O macOS ainda não autorizou a gravação da tela. Abra Permissões e clique em Permitir."
+                )
+                return
+        if self.source.kind == "sck" and self.state == "recording" and self.encoder.hardware and not self._encoded and 3.0 < time.monotonic() - self._seg_started < 3.9:
+            self._on_error("a GPU não entregou vídeo", "")
+            return
         if self._after_eos and time.monotonic() > self._eos_deadline:
             self._eos_done()
 
@@ -310,22 +362,31 @@ class Recorder(QObject):
         if then:
             then()
 
-    def _on_error(self, message: str, debug: str) -> None:
+    def _restart_segment(self) -> None:
+        self._teardown()
+        bad = self.segments.pop() if self.segments else None
+        if bad:
+            try:
+                os.remove(bad)
+            except OSError:
+                pass
+        self._start_segment()
+
+    def _on_error(self, message: str, debug: str, element: str = "") -> None:
         early = time.monotonic() - self._seg_started < 4.0
+        if early and self.source.kind == "sck" and element == "micsrc" and self.opts.mic and self.state == "recording":
+            # microfone ocupado ou desconectado: a gravação da tela não pode se perder por isso
+            self.opts.mic = ""
+            self.notice.emit("Microfone indisponível — gravando sem ele.")
+            self._restart_segment()
+            return
         if early and self.encoder.hardware and self.state == "recording":
             # codificador de GPU falhou ao iniciar: cai para CPU automaticamente
             sw = encoders.software_fallback()
             if sw is not None:
-                self._teardown()
-                bad = self.segments.pop() if self.segments else None
-                if bad:
-                    try:
-                        os.remove(bad)
-                    except OSError:
-                        pass
                 self.notice.emit(f"{self.encoder.label} indisponível — usando {sw.label}.")
                 self.encoder = sw
-                self._start_segment()
+                self._restart_segment()
                 return
         sys.stderr.write(f"[recorder] erro: {message}\n{debug}\n")
         self._fail(f"A gravação foi interrompida: {message}")

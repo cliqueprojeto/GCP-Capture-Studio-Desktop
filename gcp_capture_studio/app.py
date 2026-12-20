@@ -6,13 +6,14 @@ import sys
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, QUrl
+from PySide6.QtCore import QLibraryInfo, QObject, QPoint, QRect, Qt, QTimer, QTranslator, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from . import APP_ID, APP_NAME, __version__, theme
-from .config import SHORTCUT_ACTIONS, Settings
+from .config import SHORTCUT_ACTIONS, Settings, shortcut_text
+from .platform import macnative, relaunch
 from .ui.recbar import HIDDEN_PREFIX
 
 ALWAYS_ON = {"record_pause"}  # atalho ativo mesmo sem gravação em andamento
@@ -90,6 +91,12 @@ class Controller(QObject):
         self.clock = QTimer(self)
         self.clock.setInterval(200)
         self.clock.timeout.connect(self._tick)
+        self._perm_dialog = None
+        self._update_info: dict | None = None
+        self.update_timer = QTimer(self)  # programa aberto por muito tempo também fica sabendo de versões novas
+        self.update_timer.setInterval(6 * 3600 * 1000)
+        self.update_timer.timeout.connect(self._periodic_update_check)
+        self.update_timer.start()
 
         self._wire()
         self._tray()
@@ -118,7 +125,8 @@ class Controller(QObject):
         B.redo.connect(O.redo)
         B.clear.connect(O.clear)
         B.expanded_changed.connect(self._bar_collapsed)
-        B.dragged.connect(lambda: self.settings.set("capture.bar_pos", [B.x(), B.y()]))
+        B.private_window.connect(self._hide_from_video)
+        B.dragged.connect(self._bar_dragged)
         O.tool_changed.connect(self._tool_changed)
         O.history_changed.connect(lambda: B.set_history(bool(O.items), bool(O.redo_stack)))
         self.countdown.finished.connect(self._begin)
@@ -162,6 +170,7 @@ class Controller(QObject):
         self._menu = menu
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_clicked)
+        self.tray.messageClicked.connect(self._offer_update)
         self.tray.show()
         self._refresh_tray()
 
@@ -282,9 +291,52 @@ class Controller(QObject):
 
         dlg = SettingsDialog(self.settings, self.hotkeys, self.launcher if self.launcher.isVisible() else None, self.updater)
         dlg.donate.connect(self.show_donate)
+        dlg.permissions.connect(lambda: self.show_permissions(dlg))
         dlg.exec()
         self.launcher.reload_devices()
         self.launcher.sync()
+
+    def show_permissions(self, parent=None) -> None:
+        """Janela de permissões do macOS (na primeira abertura, nas Configurações ou quando falta alguma)."""
+        if not macnative.available() or self._perm_dialog is not None:
+            return
+        from .ui.permissions import PermissionsDialog
+
+        self._perm_dialog = PermissionsDialog(parent or (self.launcher if self.launcher.isVisible() else None))
+        restart = []
+        self._perm_dialog.restart.connect(lambda: restart.append(True))
+        self._perm_dialog.exec()
+        self._perm_dialog = None
+        if restart and relaunch.relaunch():
+            self.quit()
+            return
+        self.launcher.reload_devices()
+        self.launcher.sync()
+
+    def first_steps(self) -> None:
+        """Ao abrir no macOS: instala em Aplicativos, se preciso, e mostra as permissões que faltam."""
+        if relaunch.outside_applications():
+            box = QMessageBox(QMessageBox.Question, APP_NAME, "Instalar o GCP Capture Studio na pasta Aplicativos?", QMessageBox.Yes | QMessageBox.No, self.launcher)
+            box.setInformativeText("O programa é copiado e aberto de lá. Assim as permissões e as atualizações funcionam corretamente.")
+            box.button(QMessageBox.Yes).setText("Instalar e abrir")
+            box.button(QMessageBox.No).setText("Agora não")
+            box.setDefaultButton(QMessageBox.Yes)
+            if box.exec() == QMessageBox.Yes:
+                error = relaunch.install_to_applications()
+                if not error:
+                    self.quit()
+                    return
+                self.launcher.set_status(f"Não foi possível instalar: {error}. Arraste o programa para a pasta Aplicativos.", "warn")
+        from .ui.permissions import needed
+
+        if needed():
+            self.show_permissions()
+
+    def _periodic_update_check(self) -> None:
+        from . import updater
+
+        if updater.due(self.settings) and self.settings.get("updates.frequency") != "never":
+            self.updater.check()
 
     def check_updates_on_start(self) -> None:
         from . import updater
@@ -294,7 +346,18 @@ class Controller(QObject):
 
     def _update_checked(self, info: dict) -> None:
         """Há versão nova publicada: oferece a atualização (nunca durante uma gravação)."""
-        if info.get("status") != "newer" or self._update_dialog is not None or self.state != "idle":
+        if info.get("status") != "newer":
+            return
+        self._update_info = info
+        if self._update_dialog is not None:
+            return
+        self.tray.showMessage(APP_NAME, f"A versão {info.get('version')} está disponível. Clique para atualizar.", QSystemTrayIcon.Information, 8000)
+        if self.launcher.isVisible():
+            self._offer_update()
+
+    def _offer_update(self) -> None:
+        info = self._update_info
+        if not info or self._update_dialog is not None or self._perm_dialog is not None or self.state != "idle":
             return
         from .ui.update import UpdateDialog
 
@@ -317,7 +380,7 @@ class Controller(QObject):
     def open_editor(self) -> None:
         if not self.bridge.launch_editor(self.settings.get("editor.app"), self.settings.get("editor.custom_path")):
             self.launcher.set_status(
-                "Nenhum editor de vídeo encontrado. Instale o Kdenlive ou escolha o seu editor em Configurações › Geral.", "warn"
+                "Nenhum editor de vídeo encontrado. Instale o GCP-Video Editor em Configurações › Geral.", "warn"
             )
 
     # -- escolha de área ---------------------------------------------------------
@@ -331,6 +394,9 @@ class Controller(QObject):
         self._pending_area = mode
         self.launcher.hide()
         if mode == "window":
+            if macnative.available():
+                QTimer.singleShot(250, lambda: self._windows_ready(macnative.windows()))
+                return
             if self.kwin.available and self.kwin.request_windows():
                 self._win_timeout = QTimer.singleShot(1500, lambda: self._windows_ready(None))
                 return
@@ -370,6 +436,9 @@ class Controller(QObject):
     def start_recording(self) -> None:
         if self.state != "idle":
             return
+        if macnative.available() and macnative.permission(macnative.SCREEN) != macnative.GRANTED:
+            self.show_permissions()  # gravar sem autorização só produziria um vídeo vazio
+            return
         mode = self.settings.get("capture.mode")
         if mode in ("window", "region") and not self.settings.get("capture.region"):
             self.choose_area(mode)
@@ -404,6 +473,9 @@ class Controller(QObject):
                 "kind": "mac", "position": (geo.x(), geo.y()), "size": (round(geo.width() * dpr), round(geo.height() * dpr)),
                 "handle": mac.display_index(geo.x(), geo.y()),
             }
+            if macnative.can_capture():
+                info.update(kind="sck", handle=mac.display_id(geo.x(), geo.y()))
+                macnative.focus_previous()
             QTimer.singleShot(150, lambda: self._source_ready(info))
         else:
             virt = QGuiApplication.primaryScreen().virtualGeometry()
@@ -499,7 +571,7 @@ class Controller(QObject):
         target = self._target or QGuiApplication.primaryScreen()
         if info.get("virtual"):
             geo = QGuiApplication.primaryScreen().virtualGeometry()
-        elif info["kind"] in ("test", "win", "mac"):
+        elif info["kind"] in ("test", "win", "mac", "sck"):
             geo = target.geometry()
         else:
             match = [s for s in screens if s.geometry().topLeft() == QPoint(px, py)]
@@ -554,6 +626,7 @@ class Controller(QObject):
             kind=info["kind"], node=info.get("node", 0), open_fd=self.portal.open_remote if self.portal else None,
             size=(sw, sh), crop=crop, show_cursor=bool(self.settings.get("capture.show_cursor")),
             handle=int(info.get("handle", 0)),
+            rect=(crop[0] / scale, crop[1] / scale, crop[2] / scale, crop[3] / scale) if crop else (0, 0, geo.width(), geo.height()),
         )
         self.screen_geo, self.capture_local, self.frame_scale = geo, local, scale
         self.state = "countdown"
@@ -572,7 +645,8 @@ class Controller(QObject):
         QTimer.singleShot(60, self._mark)
         self.countdown.start(
             int(self.settings.get("capture.countdown")), center,
-            self.settings.get("shortcuts.record_stop"), self.settings.get("shortcuts.record_pause"),
+            shortcut_text(self.settings.get("shortcuts.record_stop"), "record_stop"),
+            shortcut_text(self.settings.get("shortcuts.record_pause"), "record_pause"),
         )
 
     def _begin(self) -> None:
@@ -584,7 +658,7 @@ class Controller(QObject):
         s = self.settings
         opts = RecordOptions(
             fps=int(s.get("video.fps")), quality=s.get("video.quality"), encoder=s.get("video.encoder"),
-            mic=audio.resolve_mic(s.get("audio.mic_device")) if s.get("audio.mic_enabled") else "",
+            mic=audio.resolve_mic(s.get("audio.mic_device")) if s.get("audio.mic_enabled") and audio.mic_allowed() else "",
             mic_volume=int(s.get("audio.mic_volume")) / 100.0,
             system=audio.resolve_system(s.get("audio.sys_device")) if s.get("audio.sys_enabled") else "",
             system_volume=int(s.get("audio.sys_volume")) / 100.0,
@@ -605,7 +679,8 @@ class Controller(QObject):
         if not self.recbar.shown:
             self.tray.showMessage(
                 APP_NAME,
-                f"Gravando. {s.get('shortcuts.record_stop')} para parar · {s.get('shortcuts.toggle_bar')} abre as ferramentas.",
+                f"Gravando. {shortcut_text(s.get('shortcuts.record_stop'), 'record_stop')} para parar · "
+                f"{shortcut_text(s.get('shortcuts.toggle_bar'))} abre as ferramentas.",
                 QSystemTrayIcon.Information, 3500,
             )
         self.overlay.raise_above(self.recbar, self.webcam)
@@ -643,7 +718,7 @@ class Controller(QObject):
         bw, bh = self.recbar.width(), self.recbar.height()
         g, c = self.screen_geo, self.capture_local
         pos = self.settings.get("capture.bar_pos")
-        if pos and g.contains(QPoint(pos[0] + bw // 2, pos[1] + bh // 2)):
+        if pos and self._bar_area(QPoint(pos[0] + bw // 2, pos[1] + bh // 2)).contains(QPoint(pos[0] + bw // 2, pos[1] + bh // 2)):
             x, y = pos
         else:
             x = g.x() + c.center().x() - bw // 2
@@ -668,9 +743,24 @@ class Controller(QObject):
             from .platform import mac
 
             o = self.overlay
-            self._marked(sum(mac.exclude_from_capture(w) for w in (self.recbar, o.lenswin, o.zoomframe, o.zoomview)))
+            private = (self.recbar, o.lenswin, o.zoomframe, o.zoomview)
+            count = sum(mac.exclude_from_capture(w) for w in private)
+            if self.source is not None and self.source.kind == "sck":
+                ids = [i for i in (macnative.window_id(w) for w in private) if i]
+                if ids != self.source.excluded:
+                    self.source.excluded = ids
+                    macnative.exclude(ids)
+                count = len(ids)
+            self._marked(count)
         else:
             self.kwin.hide_from_capture(HIDDEN_PREFIX)
+
+    def _hide_from_video(self, widget) -> None:
+        if self.source is not None and self.source.kind == "sck":
+            widget.winId()  # cria a janela agora, para excluí-la antes de aparecer
+            self.source.excluded = [*self.source.excluded, macnative.window_id(widget)]
+            for wait in (0, 60, 250):  # o sistema só lista a janela depois de ela ser mostrada
+                QTimer.singleShot(wait, lambda: self.source is not None and macnative.exclude(self.source.excluded))
 
     def _marked(self, count: int) -> None:
         """Resposta do compositor: quantas janelas (barra + lupa) ficaram fora do vídeo."""
@@ -719,8 +809,19 @@ class Controller(QObject):
         self._update_holes()
         self._refresh_tray()
 
+    def _bar_dragged(self) -> None:
+        if sys.platform == "darwin":
+            self._keep_bar_on_screen()
+        self.settings.set("capture.bar_pos", [self.recbar.x(), self.recbar.y()])
+
+    def _bar_area(self, point: QPoint) -> QRect:
+        """Monitor em que a barra pode ficar. No macOS, qualquer um: ela serve de controle à parte da tela gravada.
+        Nos demais sistemas, o monitor gravado (no Wayland, o compositor é quem posiciona as janelas)."""
+        screen = QGuiApplication.screenAt(point) if sys.platform == "darwin" else None
+        return screen.geometry() if screen is not None else self.screen_geo
+
     def _keep_bar_on_screen(self) -> None:
-        g, b = self.screen_geo, self.recbar
+        g, b = self._bar_area(self.recbar.geometry().center()), self.recbar
         x = max(g.x() + 4, min(b.x(), g.x() + g.width() - b.width() - 4))
         y = max(g.y() + 4, min(b.y(), g.y() + g.height() - b.height() - 4))
         if (x, y) != (b.x(), b.y()):
@@ -814,8 +915,22 @@ class Controller(QObject):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
         else:
             self.launcher.set_status(f"“{name}” salva em {os.path.dirname(path)}.")
+            self._show_finished(path)
+            return
         self.show_launcher()
         self.tray.showMessage(APP_NAME, f"Gravação salva: {name}", QSystemTrayIcon.Information, 4000)
+
+    def _show_finished(self, path: str) -> None:
+        """Gravação pronta: editor padrão, "Abrir com…" ou pasta, à escolha do usuário."""
+        from .ui.finished import FinishedDialog
+
+        self.show_launcher()
+        dlg = FinishedDialog(self.settings, path, self.launcher)
+        sent = []
+        dlg.opened.connect(lambda: sent.append(True))
+        dlg.exec()
+        if sent and self.settings.get("editor.close_after", True):
+            QTimer.singleShot(0, self.quit)
 
     def _failed(self, message: str) -> None:
         if self.recorder.state == "finalizing":
@@ -832,6 +947,10 @@ class Controller(QObject):
         if self.state in ("recording", "paused"):
             self.launcher.set_status("Há uma gravação em andamento. Pare a gravação antes de sair.", "warn")
             return
+        if sys.platform == "darwin":
+            if self.launcher.leaving:
+                return
+            self.launcher.leaving = True
         self._close_session()
         self.webcam.stop()
         self.launcher.meter_src.stop()
@@ -839,7 +958,10 @@ class Controller(QObject):
         self.kwin.shutdown()
         self.settings.save()
         self.tray.hide()
-        self.app.quit()
+        if sys.platform == "darwin":
+            QTimer.singleShot(0, self.app.quit)
+        else:
+            self.app.quit()
 
 
 def _selftest(report: str) -> int:
@@ -859,6 +981,8 @@ def _selftest(report: str) -> int:
             needed += ["d3d11screencapturesrc", "wasapi2src"]
         elif sys.platform == "darwin":
             needed += ["avfvideosrc", "osxaudiosrc"]
+            lines.append(f"captura nativa (ScreenCaptureKit): {macnative.can_capture()}")
+            ok = ok and macnative.can_capture()
         else:
             needed += ["pipewiresrc", "pulsesrc"]
         for name in needed:
@@ -899,7 +1023,9 @@ def _record_test(out_dir: str) -> int:
     if sys.platform == "darwin":
         from .platform import mac
 
-        src = CaptureSource(kind="mac", size=size, handle=mac.display_index(geo.x(), geo.y()))
+        src = CaptureSource(
+            kind="sck", size=size, handle=mac.display_id(geo.x(), geo.y()), rect=(0, 0, geo.width(), geo.height()),
+        )
     elif sys.platform.startswith("win"):
         from .platform import win
 
@@ -911,7 +1037,7 @@ def _record_test(out_dir: str) -> int:
     rec.finished.connect(lambda p: (result.update(path=p), app.quit()))
     rec.failed.connect(lambda m: (result.update(error=m), app.quit()))
     rec.started.connect(lambda: QTimer.singleShot(4000, rec.stop))
-    QTimer.singleShot(0, lambda: rec.start(src, RecordOptions(fps=30, quality="media", out_dir=out_dir, basename="gravacao-teste")))
+    QTimer.singleShot(0, lambda: rec.start(src, RecordOptions(fps=30, quality="media", out_dir=out_dir, basename="gravacao-teste", system="sck" if sys.platform == "darwin" else "")))
     QTimer.singleShot(90000, app.quit)
     app.exec()
     if "path" in result:
@@ -923,6 +1049,8 @@ def _record_test(out_dir: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
+    if "--permissao" in argv:
+        return macnative.permission(int(argv[argv.index("--permissao") + 1]))
     if "--version" in argv:
         print(f"{APP_NAME} {__version__}")
         return 0
@@ -968,6 +1096,11 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["QT_QPA_PLATFORM"] = os.environ.get("GCP_CAPTURE_QPA", "xcb")
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(argv)
+    if sys.platform == "darwin":
+        macnative.setup_panels()
+        qt_texts = QTranslator(app)
+        if qt_texts.load("qtbase_pt_BR", QLibraryInfo.path(QLibraryInfo.TranslationsPath)):
+            app.installTranslator(qt_texts)  # textos prontos do Qt (paleta de cores, botões)
     app.setApplicationName("gcp-capture-studio")
     app.setApplicationDisplayName(APP_NAME)
     app.setOrganizationName("Gestão Cultural Pro")
@@ -998,6 +1131,8 @@ def main(argv: list[str] | None = None) -> int:
     ctl.launcher.move(screen.center() - QPoint(ctl.launcher.width() // 2, ctl.launcher.height() // 2))
     QTimer.singleShot(400, ctl._sync_webcam)
     QTimer.singleShot(2500, ctl.check_updates_on_start)
+    if sys.platform == "darwin":
+        QTimer.singleShot(500, ctl.first_steps)
     if "--donate" in argv:
         QTimer.singleShot(200, ctl.show_donate)
     code = app.exec()

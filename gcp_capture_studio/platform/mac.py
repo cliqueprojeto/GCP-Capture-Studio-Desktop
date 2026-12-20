@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.util
+import os
 import sys
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+
+from . import macnative
 
 IS_MAC = sys.platform == "darwin"
 
@@ -39,6 +42,8 @@ def exclude_from_capture(widget) -> bool:
     """Mantém a janela visível para o usuário e fora do vídeo gravado (NSWindowSharingNone)."""
     if _objc is None:
         return False
+    if os.environ.get("GCP_CAPTURE_MOSTRAR_BARRA"):
+        return True  # diagnóstico: deixa a barra visível em capturas de tela feitas por outros programas
     try:
         view = ctypes.c_void_p(int(widget.winId()))
         window = _msg(view, "window")
@@ -48,6 +53,37 @@ def exclude_from_capture(widget) -> bool:
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+class _Floater(QObject):
+    """Reaplica o comportamento flutuante sempre que a janela é mostrada (o Qt o redefine)."""
+
+    def __init__(self, widget, level: int, click_through: bool):
+        super().__init__(widget)
+        self.widget, self.level, self.click_through = widget, level, click_through
+        widget.installEventFilter(self)
+
+    def eventFilter(self, _obj, ev) -> bool:
+        if ev.type() == QEvent.Show:
+            self.apply()
+            QTimer.singleShot(0, self.apply)
+        return False
+
+    def apply(self) -> None:
+        try:
+            if self.widget.isVisible():
+                macnative.float_window(self.widget, self.level, self.click_through)
+        except RuntimeError:
+            pass  # janela já destruída
+
+
+def keep_floating(widget, level: int = 0, click_through: bool = False) -> None:
+    """Mantém a janela visível com qualquer programa em foco, em tela cheia e em todas as mesas.
+    Sem isso o macOS esconde as janelas auxiliares assim que o usuário clica em outro programa."""
+    if not IS_MAC:
+        return
+    widget.setAttribute(Qt.WA_MacAlwaysShowToolWindow, True)
+    _Floater(widget, level, click_through)
 
 
 # -- monitores ------------------------------------------------------------------------
@@ -85,6 +121,15 @@ def displays() -> list[tuple[int, int, int, int]]:
         return []
 
 
+def display_id(x: int, y: int) -> int:
+    """Identificador (CGDirectDisplayID) do monitor cujo canto superior esquerdo é (x, y) em pontos."""
+    ids = (ctypes.c_uint32 * 16)()
+    count = ctypes.c_uint32(0)
+    _cg.CGGetActiveDisplayList.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    _cg.CGGetActiveDisplayList(16, ids, ctypes.byref(count))
+    return int(ids[min(display_index(x, y), max(0, count.value - 1))])
+
+
 def display_index(x: int, y: int) -> int:
     """Índice (para o avfvideosrc) do monitor cujo canto superior esquerdo é (x, y) em pontos."""
     rects = displays()
@@ -118,7 +163,28 @@ CMD_KEY, SHIFT_KEY, OPTION_KEY, CONTROL_KEY = 0x100, 0x200, 0x800, 0x1000
 _MODS = {"ctrl": CMD_KEY, "alt": OPTION_KEY, "shift": SHIFT_KEY, "meta": CONTROL_KEY}
 
 
-def parse_shortcut(seq: str) -> tuple[int, int] | None:
+def _layout_codes() -> dict[str, int]:
+    """Códigos das teclas de caractere no layout ativo (ABNT2, US, AZERTY…); a tabela fixa é a reserva."""
+    out: dict[str, int] = {}
+    for code in range(0x33):
+        ch = macnative.key_char(code).lower()
+        if ch and ch not in out:
+            out[ch] = code
+    return out
+
+
+def key_name(code: int) -> str:
+    """Nome da tecla (padrão do Qt) para o código virtual, conforme o layout ativo."""
+    if code in _FKEYS:
+        return f"F{_FKEYS.index(code) + 1}"
+    special = {0x24: "Return", 0x30: "Tab", 0x31: "Space", 0x33: "Backspace", 0x35: "Esc", 0x73: "Home", 0x74: "PgUp", 0x75: "Del",
+               0x77: "End", 0x79: "PgDown", 0x7B: "Left", 0x7C: "Right", 0x7D: "Down", 0x7E: "Up"}
+    if code in special:
+        return special[code]
+    return macnative.key_char(code).upper()
+
+
+def parse_shortcut(seq: str, layout: dict[str, int] | None = None) -> tuple[int, int] | None:
     """'Ctrl+Alt+X' -> (modificadores do Carbon, código virtual da tecla)."""
     seq = (seq or "").strip()
     if not seq:
@@ -130,8 +196,11 @@ def parse_shortcut(seq: str) -> tuple[int, int] | None:
         if part.lower() not in _MODS:
             return None
         mods |= _MODS[part.lower()]
-    code = _KEYCODES.get(key.lower())
+    code = (layout or {}).get(key.lower(), _KEYCODES.get(key.lower()))
     return (mods, code) if code is not None else None
+
+
+from ..config import MAC_ALTERNATES  # noqa: E402
 
 
 # -- atalhos globais (Carbon RegisterEventHotKey: não exige permissão de acessibilidade) --
@@ -206,10 +275,16 @@ class MacHotkeys(QObject):
             ctypes.c_uint32, ctypes.c_uint32, _EventHotKeyID, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p,
         ]
         next_id = 1
-        for action, seq in shortcuts.items():
-            parsed = parse_shortcut(seq)
-            if not parsed:
+        layout = _layout_codes()
+        used: set[tuple[int, int]] = set()
+        wanted = list(shortcuts.items())
+        # F9/F10 podem ser teclas de mídia no Mac: as combinações alternativas valem sempre
+        wanted += [(a, alt) for a, alt in MAC_ALTERNATES.items() if shortcuts.get(a)]
+        for action, seq in wanted:
+            parsed = parse_shortcut(seq, layout)
+            if not parsed or parsed in used:
                 continue
+            used.add(parsed)
             mods, code = parsed
             ref = ctypes.c_void_p()
             status = _carbon.RegisterEventHotKey(
@@ -233,7 +308,7 @@ class MacHotkeys(QObject):
 # -- cliques e combinações de teclas (consulta ao estado, como no Windows) ----------
 _STATE = 0  # kCGEventSourceStateCombinedSessionState
 _BUTTONS = {0: "left", 1: "right", 2: "middle"}
-_MOD_KEYS = [("Ctrl", (0x3B, 0x3E)), ("⌘", (0x37, 0x36)), ("Alt", (0x3A, 0x3D)), ("Shift", (0x38, 0x3C))]
+_MOD_KEYS = [("Ctrl", (0x3B, 0x3E)), ("⌘", (0x37, 0x36)), ("Option", (0x3A, 0x3D)), ("Shift", (0x38, 0x3C))]
 _NAMED = {
     0x35: "Esc", 0x33: "Backspace", 0x30: "Tab", 0x24: "Enter", 0x31: "Espaço", 0x73: "Home", 0x7E: "↑", 0x74: "PgUp",
     0x7B: "←", 0x7C: "→", 0x77: "End", 0x7D: "↓", 0x79: "PgDn", 0x75: "Delete",
@@ -309,7 +384,7 @@ class MacInputWatcher(QObject):
             self._shown = None
             self.combo_released.emit()
         mods = [name for name, codes in _MOD_KEYS if any(self._key(c) for c in codes)]
-        strong = any(m in ("Ctrl", "⌘", "Alt") for m in mods)
+        strong = any(m in ("Ctrl", "⌘", "Option") for m in mods)
         for code, name in _NAMED.items():
             now = self._key(code)
             if now and code not in self._down:

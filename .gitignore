@@ -10,6 +10,9 @@ packaging/src/
 *.pkg.tar
 *.pkg.tar.zst
 
+# módulo nativo do macOS (gerado por packaging/macos/native/build.sh)
+*.dylib
+
 # Python
 __pycache__/
 *.py[cod]

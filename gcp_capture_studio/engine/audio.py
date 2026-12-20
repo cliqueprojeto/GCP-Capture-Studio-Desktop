@@ -28,6 +28,7 @@ class AudioDevice:
 WINDOWS = sys.platform.startswith("win")
 MACOS = sys.platform == "darwin"
 # no macOS o som do sistema só pode ser gravado por um dispositivo de áudio virtual (ex.: BlackHole)
+SCK_AUDIO = "sck"  # som do sistema entregue pela própria captura de tela
 _MAC_LOOPBACK = ("blackhole", "loopback", "soundflower", "background music", "ishowu", "virtual")
 
 
@@ -43,7 +44,10 @@ def _mac_inputs() -> list[AudioDevice]:
         for dev in devices:
             try:
                 el = dev.create_element(None)
-                ident = el.get_property("device") if el is not None and el.find_property("device") else None
+                # o número do dispositivo muda a cada reinício; o identificador único, não
+                ident = el.get_property("unique-id") if el is not None and el.find_property("unique-id") else None
+                if not ident and el is not None and el.find_property("device"):
+                    ident = el.get_property("device")
             except Exception:  # noqa: BLE001
                 ident = None
             if ident is not None:
@@ -51,6 +55,22 @@ def _mac_inputs() -> list[AudioDevice]:
     except Exception:  # noqa: BLE001
         pass
     return out
+
+
+def system_native() -> bool:
+    """O som do sistema é gravado pelo ScreenCaptureKit (macOS 13+), sem driver extra."""
+    from ..platform import macnative
+
+    return MACOS and macnative.can_capture()
+
+
+def mic_allowed() -> bool:
+    """No macOS, abrir o microfone sem permissão grava silêncio e dispara um aviso fora de hora."""
+    if not MACOS:
+        return True
+    from ..platform import macnative
+
+    return macnative.permission(macnative.MICROPHONE) == macnative.GRANTED
 
 
 def _is_loopback(dev: AudioDevice) -> bool:
@@ -63,7 +83,11 @@ def source_fragment(device: str, client: str = "GCP Capture Studio", loopback: b
     if WINDOWS:
         return "wasapi2src low-latency=false" + (" loopback=true" if loopback else "")
     if MACOS:
-        return f"osxaudiosrc device={int(device)}" if str(device).isdigit() else "osxaudiosrc"
+        if str(device).isdigit():
+            return f"osxaudiosrc device={int(device)}"
+        if device and device != "default":
+            return 'osxaudiosrc unique-id="{}"'.format(str(device).replace('"', ""))
+        return "osxaudiosrc"
     return f'pulsesrc device="{device}" client-name="{client}"'
 
 
@@ -115,6 +139,8 @@ def microphones() -> list[AudioDevice]:
 
 def outputs() -> list[AudioDevice]:
     """Saídas (alto-falantes, fones, interfaces USB) com a respectiva fonte de monitoramento."""
+    if MACOS and system_native():
+        return []  # o próprio macOS entrega o som do sistema: não há dispositivo a escolher
     if MACOS:  # dispositivos virtuais que recebem o som do sistema
         return [AudioDevice(d.name, d.label, d.name) for d in _mac_inputs() if _is_loopback(d)]
     return [AudioDevice(s["name"], _label(s), s.get("monitor_source") or s["name"] + ".monitor") for s in _json("sinks")]
@@ -142,6 +168,8 @@ def resolve_system(name: str) -> str:
     """Fonte de monitoramento da saída escolhida (grava o que toca nos alto-falantes/fones)."""
     if WINDOWS:
         return "default"  # saída padrão do Windows, em loopback
+    if MACOS and system_native():
+        return SCK_AUDIO
     if MACOS:
         outs = outputs()
         for d in outs:
@@ -188,7 +216,7 @@ class LevelMonitor(QObject):
 
     def start(self, device: str, volume: float = 1.0) -> None:
         self.stop()
-        if not device:
+        if not device or not mic_allowed():
             return
         try:
             self.pipe = Gst.parse_launch(

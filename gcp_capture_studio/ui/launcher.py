@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, theme
+from ..config import shortcut_text
 from ..engine import audio, encoders
 from .countdown import screen_label
 from .widgets import DevFooter, LevelMeter, RecordButton, Toggle, button, label, separator, tool_button
@@ -26,6 +27,7 @@ class Launcher(QWidget):
 
     def __init__(self, settings):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Window)
+        self.leaving = False  # macOS: o programa está sendo encerrado e a janela pode fechar
         self.settings = settings
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle(APP_NAME)
@@ -263,7 +265,7 @@ class Launcher(QWidget):
         for d in audio.microphones():
             self.mic_combo.addItem(d.label, d.name)
         self.sys_combo.clear()
-        self.sys_combo.addItem("Saída padrão do sistema", "default")
+        self.sys_combo.addItem("Tudo o que toca no computador" if audio.system_native() else "Saída padrão do sistema", "default")
         for d in audio.outputs():
             self.sys_combo.addItem(d.label, d.name)
 
@@ -303,7 +305,8 @@ class Launcher(QWidget):
         else:
             self.enc_chip.setText(("Aceleração por GPU · " if enc.hardware else "") + enc.label.split("· ")[-1] + ("" if enc.hardware else " (CPU)"))
             self.enc_chip.setToolTip(enc.label)
-        self.rec_hint.setText(f"{s.get('shortcuts.record_pause') or 'Clique'} inicia · {s.get('shortcuts.record_stop') or '—'} para")
+        self.rec_hint.setText(f"{shortcut_text(s.get('shortcuts.record_pause'), 'record_pause') or 'Clique'} inicia\n"
+            f"{shortcut_text(s.get('shortcuts.record_stop'), 'record_stop') or '—'} para")
         self._restart_meter()
 
     def _area_text(self) -> None:
@@ -378,8 +381,11 @@ class Launcher(QWidget):
         self._meter_key = None
 
     def closeEvent(self, ev) -> None:
-        ev.ignore()
-        self.quit_requested.emit()
+        if not self.leaving:
+            ev.ignore()
+            self.quit_requested.emit()
+        # no macOS, recusar aqui também recusaria o "Encerrar" do sistema (e o desligamento do computador)
+        ev.setAccepted(self.leaving)
 
     def mousePressEvent(self, ev) -> None:
         if ev.button() == Qt.LeftButton and ev.position().y() < 90:

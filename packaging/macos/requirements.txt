@@ -1,0 +1,10 @@
+# Dependências do aplicativo do macOS: pacotes universais (Intel e Apple Silicon), sem Homebrew
+PySide6-Essentials==6.8.3
+PySide6-Addons==6.8.3
+pyinstaller==6.22.3
+gstreamer-libs==1.28.10
+gstreamer-plugins==1.28.10
+gstreamer-plugins-gpl==1.28.10
+gstreamer-plugins-restricted==1.28.10
+gstreamer-plugins-gpl-restricted==1.28.10
+gstreamer-python==1.28.10

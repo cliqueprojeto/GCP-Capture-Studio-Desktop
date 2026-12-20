@@ -12,9 +12,11 @@ from dataclasses import dataclass, field
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
-    QBrush, QColor, QCursor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion,
+    QBrush, QColor, QCursor, QFont, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion,
 )
 from PySide6.QtWidgets import QLineEdit, QWidget
+
+from ..platform import mac
 
 LENS_TITLE = "GCP Capture Studio · lupa"  # mesmo prefixo da barra: fica fora do vídeo
 FRAME_TITLE = "GCP Capture Studio · enquadramento do zoom"
@@ -131,6 +133,7 @@ def paint_item(p: QPainter, it: Item) -> None:
 class _Canvas(QWidget):
     def __init__(self, owner: "AnnotationOverlay"):
         super().__init__(None, _OVERLAY_FLAGS | Qt.WindowTransparentForInput)
+        mac.keep_floating(self, 1, click_through=True)
         self.owner = owner
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -146,6 +149,7 @@ class _Canvas(QWidget):
 class _Catcher(QWidget):
     def __init__(self, owner: "AnnotationOverlay"):
         super().__init__(None, _OVERLAY_FLAGS)
+        mac.keep_floating(self, 2)
         self.owner = owner
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -185,6 +189,7 @@ class _LensWindow(QWidget):
             None,
             Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput,
         )
+        mac.keep_floating(self, 3, click_through=True)
         self.owner = owner
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -207,6 +212,7 @@ class _ZoomFrame(QWidget):
             None,
             Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput,
         )
+        mac.keep_floating(self, 3, click_through=True)
         self.owner = owner
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -252,6 +258,7 @@ class _ZoomPreview(QWidget):
 
     def __init__(self, owner: "AnnotationOverlay"):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
+        mac.keep_floating(self, 4)
         self.owner = owner
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -330,6 +337,7 @@ class _TextEntry(QLineEdit):
     def __init__(self):
         super().__init__(None)
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        mac.keep_floating(self, 5)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setPlaceholderText("Digite e tecle Enter")
         self.returnPressed.connect(self._commit)
@@ -473,7 +481,8 @@ class AnnotationOverlay(QObject):
         h = max(90, round(w * capture.height() / max(1, capture.width())))
         self.zoomview.resize(w + 4, h + 4)
         pos = self.settings.get("effects.zoom_preview_pos")
-        if pos and screen.contains(QPoint(pos[0] + w // 2, pos[1] + h // 2)):
+        center = QPoint(pos[0] + w // 2, pos[1] + h // 2) if pos else QPoint()
+        if pos and (screen.contains(center) or (mac.IS_MAC and QGuiApplication.screenAt(center) is not None)):
             self.zoomview.move(pos[0], pos[1])
         else:
             self.zoomview.move(screen.right() - w - 28, screen.bottom() - h - 90)
