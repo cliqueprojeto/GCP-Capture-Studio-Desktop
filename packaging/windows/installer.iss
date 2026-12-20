@@ -44,3 +44,5 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; atualização feita por dentro do programa (instalação silenciosa): ele volta a abrir sozinho
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser skipifnotsilent

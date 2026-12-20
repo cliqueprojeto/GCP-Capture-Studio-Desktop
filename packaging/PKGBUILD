@@ -2,8 +2,8 @@
 # Pacote para BigLinux / Manjaro / Arch Linux.
 # Gere com:  cd packaging && makepkg -f      Instale com:  sudo pacman -U gcp-capture-studio-*.pkg.tar.zst
 pkgname=gcp-capture-studio
-pkgver=1.5.1
-pkgrel=5
+pkgver=1.6.0
+pkgrel=1
 pkgdesc="Gravador de tela com anotações em tempo real e editor de vídeo integrado"
 arch=('any')
 url="https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop"
@@ -14,12 +14,13 @@ depends=(
   'gst-plugin-pipewire' 'gst-plugin-va' 'gst-libav'
   'pipewire' 'pipewire-pulse' 'libpulse' 'xdg-desktop-portal' 'xorg-xwayland'
   'ffmpeg' 'xdg-user-dirs'
-  'kdenlive'   # editor de vídeo integrado (recebe a gravação já na linha do tempo)
 )
 optdepends=(
   'xdg-desktop-portal-kde: captura de tela no KDE Plasma (Wayland)'
   'xdg-desktop-portal-hyprland: captura de tela no Hyprland (Omarchy)'
   'xdg-desktop-portal-gnome: captura de tela no GNOME (Wayland)'
+  'gcp-video-editor: editor de vídeo padrão (o programa oferece a instalação)'
+  'kdenlive: editor de vídeo alternativo'
   'shotcut: editor de vídeo alternativo'
 )
 install=gcp-capture-studio.install

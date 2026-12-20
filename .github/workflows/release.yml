@@ -3,6 +3,7 @@ name: Instaladores
 on:
   push:
     tags: ['v*']
+    branches: ['ensaio/**']  # gera e confere todos os instaladores, sem publicar
   workflow_dispatch:
 
 permissions:
@@ -125,7 +126,7 @@ jobs:
   publicar:
     name: Publicar a versão
     needs: [linux, windows, macos]
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.linux.result == 'success' }}
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.macos.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

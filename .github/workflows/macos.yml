@@ -6,22 +6,29 @@ on:
 
 jobs:
   macos:
-    name: Instalador macOS (Apple Silicon)
-    runs-on: macos-15
+    name: Instalador macOS (${{ matrix.nome }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nome: Intel
+            maquina: macos-15-intel
+            arch: x86_64
+          - nome: Apple Silicon
+            maquina: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.maquina }}
     steps:
       - uses: actions/checkout@v4
-      - name: GStreamer, FFmpeg e Python (Homebrew)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dependências
         run: |
-          brew install gstreamer pygobject3 py3cairo ffmpeg dylibbundler
-          "$(brew --prefix)/bin/python3" -m venv --system-site-packages venv
-          venv/bin/pip install --quiet pyinstaller PySide6
-          echo "$PWD/venv/bin" >> "$GITHUB_PATH"
-      - name: Conferir a partir do código
-        run: python -m gcp_capture_studio --selftest
-      - name: Gravação de teste e integrações do macOS
-        continue-on-error: true
-        timeout-minutes: 5
-        run: python packaging/macos/check.py saida-mac
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          python -m venv .venv
+          .venv/bin/pip install --quiet -r packaging/macos/requirements.txt
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Gerar o aplicativo e o .dmg
         run: sh packaging/macos/build.sh
       - name: Conferir o aplicativo empacotado
@@ -29,18 +36,12 @@ jobs:
         run: |
           APP="dist/GCP Capture Studio.app"
           du -sh "$APP"
-          ls "$APP/Contents/Frameworks/gst_plugins" | wc -l
-          "$APP/Contents/MacOS/GCP Capture Studio" --selftest "$PWD/selftest.txt" || echo "saída: $?"
+          lipo -archs "$APP/Contents/MacOS/GCP Capture Studio"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin TMPDIR="$TMPDIR" "$APP/Contents/MacOS/GCP Capture Studio" --selftest "$PWD/selftest.txt" || echo "saída: $?"
           cat selftest.txt
           grep -q "RESULTADO: OK" selftest.txt
-          ! grep -q "opusenc" selftest.txt
           "$APP/Contents/Frameworks/ffmpeg/ffmpeg" -hide_banner -version | head -n 1
           "$APP/Contents/Frameworks/ffmpeg/ffprobe" -hide_banner -version | head -n 1
-          # gravação real da tela pelo programa empacotado (vídeo H.264 + conversão final para MP4)
-          mkdir -p saida-app
-          "$APP/Contents/MacOS/GCP Capture Studio" --gravacao-teste "$PWD/saida-app"
-          ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of compact saida-app/*.mp4
-          ffmpeg -v error -y -ss 2 -i saida-app/gravacao-teste.mp4 -frames:v 1 saida-app/quadro-app.png
           # abre a interface por alguns segundos: o programa precisa continuar aberto
           "$APP/Contents/MacOS/GCP Capture Studio" > app.log 2>&1 &
           pid=$!
@@ -48,18 +49,24 @@ jobs:
           kill -0 $pid && echo "interface aberta" || { cat app.log; exit 1; }
           kill $pid || true
           tail -n 20 app.log || true
+      - name: Gravação de teste e integrações do macOS
+        # depende da permissão de gravação de tela da máquina de automação
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          FF="$PWD/dist/GCP Capture Studio.app/Contents/Frameworks/ffmpeg"
+          PATH="$FF:$PATH" python packaging/macos/check.py saida-mac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: conferencia-macos
+          name: conferencia-macos-${{ matrix.arch }}
           path: |
             saida-mac/quadro.png
-            saida-app/quadro-app.png
             selftest.txt
             app.log
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: instalador-macos
+          name: instalador-macos-${{ matrix.arch }}
           path: dist/*.dmg
           if-no-files-found: error

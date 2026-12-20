@@ -23,7 +23,8 @@ Architecture: all
 Maintainer: Bruno Albertini <cliqueprojeto@users.noreply.github.com>
 Installed-Size: $size
 Depends: python3 (>= 3.10), python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-pyside6.qtnetwork, python3-pyside6.qtmultimedia, python3-pyside6.qtsvg, python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav, gstreamer1.0-pipewire, gstreamer1.0-pulseaudio, pulseaudio-utils, ffmpeg, xdg-user-dirs, xwayland
-Recommends: kdenlive, xdg-desktop-portal, pipewire-pulse
+Recommends: xdg-desktop-portal, pipewire-pulse
+Suggests: gcp-video-editor, kdenlive, shotcut
 Homepage: https://github.com/cliqueprojeto/GCP-Capture-Studio-Desktop
 Description: $desc
  Grave a tela com desenhos, lupa, zoom e efeitos do mouse em tempo real
@@ -72,7 +73,7 @@ Recommends:     gstreamer1-plugins-ugly-free
 Recommends:     gstreamer1-plugin-openh264
 Recommends:     gstreamer1-plugin-libav
 Recommends:     ffmpeg-free
-Recommends:     kdenlive
+Suggests:       kdenlive
 Recommends:     xdg-desktop-portal
 
 %global __os_install_post %{nil}

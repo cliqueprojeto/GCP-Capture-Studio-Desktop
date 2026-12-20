@@ -1,5 +1,31 @@
 # Histórico de versões
 
+## 1.6.0
+
+**macOS**
+- **Nova versão para Macs com processador Intel**, além da versão para Apple Silicon. As duas funcionam a partir do macOS 13.
+- **Captura de tela nativa (ScreenCaptureKit)**: mais leve, com recorte feito pela placa de vídeo e gravação de qualquer monitor, janela ou região.
+- **Som do sistema sem programas extras**: não é mais preciso instalar o BlackHole.
+- **Permissões guiadas**: na primeira abertura, uma janela mostra o que falta autorizar, com um botão para cada permissão. Também fica em Configurações.
+- **Atalhos iguais aos do Windows e do Linux**, com as teclas do Mac: `F9`, `F10`, `⌥1` … `⌥0` e `⌃⌥` + letra. `⌃⌥R` e `⌃⌥P` substituem F9 e F10 em teclados que usam essas teclas para mídia. A posição das teclas segue o idioma do teclado. Os antigos atalhos com ⌘ foram trocados; os que você personalizou são mantidos.
+- **Aceleração de vídeo conferida de verdade**: quando a placa anuncia a codificação por GPU e não a entrega, o programa passa sozinho para a CPU em vez de gerar um vídeo vazio.
+- **Barra, desenhos, lupa e webcam aparecem também sobre programas em tela cheia.**
+- **Barra como controle separado**: arraste-a para outro monitor e comande de lá a gravação; a posição é lembrada.
+- **Encerrar** pelo menu, pelo Dock ou ao desligar o Mac funciona normalmente.
+
+**Edição**
+- **O GCP-Video Editor passa a ser o editor padrão** e recebe a gravação já na linha do tempo. Se ele não estiver instalado, o programa oferece a última versão.
+- **Nova janela ao terminar a gravação**: abrir no editor padrão, **Abrir com…** outro programa ou mostrar na pasta. Quem preferir pode voltar a abrir direto no editor.
+- O Kdenlive deixa de ser instalado junto nos pacotes Linux. Kdenlive, Shotcut e OpenShot continuam disponíveis em "Abrir com…".
+
+**Atualizações**
+- O aviso de versão nova aparece também como notificação, inclusive com o programa aberto há muito tempo.
+- **No Mac e no Windows, a atualização é baixada, conferida e aplicada pelo próprio programa**, que reabre em seguida: sem desinstalar nem arrastar nada.
+
+**Linux**
+- O suporte ao **Hyprland (Omarchy)**, antes em uma versão separada, agora faz parte da versão principal.
+- As janelas de gravação, os atalhos e a captura no KDE Plasma (Wayland) continuam como na versão anterior. O zoom ligado agora é indicado na barra.
+
 ## 1.5.1
 
 - **Suporte ao Hyprland (Omarchy).** O programa abria cada janela como um bloco da grade do Hyprland (tela inicial, camada de anotações, barra, lupa, contagem), o que tornava a gravação inutilizável. Agora ele registra as próprias regras de janela: tudo flutua, e as camadas de gravação ficam fixas, sem borda, sombra nem animação, em todos os espaços de trabalho.

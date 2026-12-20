@@ -926,6 +926,12 @@ class Controller(QObject):
         """Monitor em que a barra pode ficar. No macOS e no Hyprland, qualquer um: ela serve de controle à parte
         da tela gravada. Nos demais, o monitor gravado."""
         screen = QGuiApplication.screenAt(point) if sys.platform == "darwin" or self.hyprland else None
+        if screen is None and sys.platform == "darwin":  # solta com o centro fora da tela: vale o monitor mais próximo
+            def away(sc) -> int:
+                g = sc.geometry()
+                return max(g.left() - point.x(), 0, point.x() - g.right()) + max(g.top() - point.y(), 0, point.y() - g.bottom())
+
+            screen = min(QGuiApplication.screens(), key=away)
         return screen.geometry() if screen is not None else self.screen_geo
 
     def _keep_bar_on_screen(self) -> None:
@@ -1131,9 +1137,12 @@ def _record_test(out_dir: str) -> int:
     if sys.platform == "darwin":
         from .platform import mac
 
-        src = CaptureSource(
-            kind="sck", size=size, handle=mac.display_id(geo.x(), geo.y()), rect=(0, 0, geo.width(), geo.height()),
-        )
+        area = os.environ.get("GCP_CAPTURE_AREA")  # x,y,largura,altura em pontos, em qualquer monitor
+        x, y, w, h = (int(v) for v in area.split(",")) if area else geo.getRect()
+        sc = QGuiApplication.screenAt(QPoint(x + w // 2, y + h // 2)) or screen
+        g, k = sc.geometry(), sc.devicePixelRatio()
+        size = (round(w * k), round(h * k))
+        src = CaptureSource(kind="sck", size=size, handle=mac.display_id(g.x(), g.y()), rect=(x - g.x(), y - g.y(), w, h))
     elif sys.platform.startswith("win"):
         from .platform import win
 

@@ -115,7 +115,8 @@ class _SelectorPane(QWidget):
     began = Signal(object)  # o usuário começou a marcar neste monitor
 
     def __init__(self):
-        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        # no macOS precisa ser um painel (Tool) para aparecer também sobre programas em tela cheia
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | (Qt.Tool if mac.IS_MAC else Qt.Widget))
         mac.keep_floating(self, 6)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setWindowTitle("Selecionar área — GCP Capture Studio")

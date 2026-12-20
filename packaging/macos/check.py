@@ -19,7 +19,7 @@ app = QApplication(sys.argv[:1])
 from gcp_capture_studio.config import default_shortcuts  # noqa: E402
 from gcp_capture_studio.engine import audio, encoders  # noqa: E402
 from gcp_capture_studio.engine.recorder import CaptureSource, Recorder, RecordOptions  # noqa: E402
-from gcp_capture_studio.platform import mac  # noqa: E402
+from gcp_capture_studio.platform import mac, macnative  # noqa: E402
 from gcp_capture_studio.platform.clicks import ClickWatcher  # noqa: E402
 from gcp_capture_studio.platform.hotkeys import GlobalHotkeys  # noqa: E402
 
@@ -38,7 +38,8 @@ def check(name: str, value, good: bool) -> None:
 screen = app.primaryScreen()
 geo, dpr = screen.geometry(), screen.devicePixelRatio()
 check("monitores (CoreGraphics)", mac.displays(), bool(mac.displays()))
-check("monitor principal no avfvideosrc", mac.display_index(geo.x(), geo.y()), True)
+check("captura nativa (ScreenCaptureKit)", macnative.can_capture(), macnative.can_capture())
+check("monitor principal", mac.display_id(geo.x(), geo.y()), mac.display_id(geo.x(), geo.y()) > 0)
 check("codificadores", [e.id for e in encoders.available()], bool(encoders.available()))
 check("microfones", [d.label for d in audio.microphones()], True)
 
@@ -60,8 +61,8 @@ watch.stop()
 
 rec = Recorder()
 size = (round(geo.width() * dpr), round(geo.height() * dpr))
-src = CaptureSource(kind="mac", size=size, show_cursor=True, handle=mac.display_index(geo.x(), geo.y()))
-opts = RecordOptions(fps=30, quality="media", out_dir=out_dir, basename="teste-mac", mic=audio.resolve_mic("default"))
+src = CaptureSource(kind="sck", size=size, show_cursor=True, handle=mac.display_id(geo.x(), geo.y()), rect=(0, 0, geo.width(), geo.height()))
+opts = RecordOptions(fps=30, quality="media", out_dir=out_dir, basename="teste-mac", system=audio.SCK_AUDIO)
 final: dict[str, str] = {}
 rec.finished.connect(lambda p: (final.update(path=p), app.quit()))
 rec.failed.connect(lambda m: (final.update(error=m), app.quit()))
@@ -77,7 +78,7 @@ if "path" in final:
     ).stdout or "{}")
     v = next((s for s in probe.get("streams", []) if s.get("codec_type") == "video"), {})
     au = next((s for s in probe.get("streams", []) if s.get("codec_type") == "audio"), {})
-    check("áudio do microfone", f"{au.get('codec_name')} {au.get('sample_rate')} Hz {au.get('channels')} canais", au.get("codec_name") == "aac")
+    check("som do sistema", f"{au.get('codec_name')} {au.get('sample_rate')} Hz {au.get('channels')} canais", au.get("codec_name") == "aac")
     dur = float(probe.get("format", {}).get("duration", 0) or 0)
     check("gravação da tela", f"{os.path.basename(final['path'])} {v.get('width')}x{v.get('height')} {v.get('codec_name')} {dur:.1f}s",
           v.get("codec_name") == "h264" and dur >= 2.5)
